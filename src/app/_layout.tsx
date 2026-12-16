@@ -1,0 +1,122 @@
+import { useEffect, useState } from 'react';
+import { Stack } from 'expo-router';
+import {
+  useFonts,
+  Outfit_400Regular,
+  Outfit_500Medium,
+  Outfit_600SemiBold,
+  Outfit_700Bold,
+  Outfit_800ExtraBold,
+  Outfit_900Black,
+} from '@expo-google-fonts/outfit';
+import { DMSans_400Regular } from '@expo-google-fonts/dm-sans';
+import { Ionicons } from '@expo/vector-icons';
+import { ActivityIndicator, View, Platform, StatusBar as RNStatusBar } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { colores } from '../constantes/colores';
+import { inicializarCuentas } from '../servicios/cuentas';
+
+import ConfirmModalGlobal from '../componentes/modales/ConfirmModalGlobal';
+import { RutiniaLogo } from '../componentes/comunes/RutiniaLogo';
+import DebugViewportOverlay from '../componentes/depuracion/DebugViewportOverlay';
+
+import { StatusBar } from 'expo-status-bar';
+
+export default function RootLayout() {
+  const [cuentasListas, setCuentasListas] = useState(false);
+
+  useEffect(() => {
+    if (Platform.OS === 'ios' || Platform.OS === 'android') {
+      RNStatusBar.setBarStyle('light-content', true);
+    }
+  }, []);
+
+  // La sesión y el espacio de nombres de las cachés deben estar resueltos antes
+  // de montar cualquier pantalla que consulte datos.
+  useEffect(() => {
+    let activo = true;
+    inicializarCuentas()
+      .catch((err) => console.warn('No se pudo inicializar la sesión:', err))
+      .finally(() => {
+        if (activo) setCuentasListas(true);
+      });
+    return () => {
+      activo = false;
+    };
+  }, []);
+
+  const [fontsLoaded] = useFonts({
+    Outfit_400Regular,
+    Outfit_500Medium,
+    Outfit_600SemiBold,
+    Outfit_700Bold,
+    Outfit_800ExtraBold,
+    Outfit_900Black,
+    DMSans_400Regular,
+    ...Ionicons.font,
+  });
+
+  useEffect(() => {
+    // Inyectar fuente de iconos Ionicons en la web si no está cargada
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const styleId = 'expo-vector-icons-ionicons';
+      if (!document.getElementById(styleId)) {
+        try {
+          const iconFont = require('@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/Ionicons.ttf');
+          const fontUrl =
+            typeof iconFont === 'string'
+              ? iconFont
+              : iconFont?.uri ||
+                iconFont?.default ||
+                'https://cdnjs.cloudflare.com/ajax/libs/ionicons/5.5.2/fonts/ionicons.ttf';
+          const style = document.createElement('style');
+          style.id = styleId;
+          style.type = 'text/css';
+          style.appendChild(
+            document.createTextNode(
+              `@font-face { font-family: 'Ionicons'; src: url('${fontUrl}') format('truetype'); }`
+            )
+          );
+          document.head.appendChild(style);
+        } catch (e) {
+          console.warn('No se pudo inyectar la fuente Ionicons en web:', e);
+        }
+      }
+
+
+      // Bloquear scroll elástico de la ventana en iOS Safari (PWA y navegador)
+      const preventElasticScroll = (e: TouchEvent) => {
+        if (e.target === document.body || e.target === document.documentElement) {
+          e.preventDefault();
+        }
+      };
+      document.addEventListener('touchmove', preventElasticScroll, { passive: false });
+      return () => {
+        document.removeEventListener('touchmove', preventElasticScroll);
+      };
+    }
+  }, []);
+
+  if (!fontsLoaded || !cuentasListas) {
+    return (
+      <View style={{ flex: 1, width: '100%', height: '100%', backgroundColor: colores.fondo, justifyContent: 'center', alignItems: 'center' }}>
+        <RutiniaLogo size={84} />
+        <ActivityIndicator size="small" color={colores.primarioHover} style={{ marginTop: 22 }} />
+      </View>
+    );
+  }
+
+  return (
+    <SafeAreaProvider style={{ flex: 1, backgroundColor: '#080A0F' }}>
+      <View style={{ flex: 1, width: '100%', height: '100%', backgroundColor: '#080A0F', overflow: 'hidden' }}>
+        <StatusBar style="light" />
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#080A0F' } }}>
+          <Stack.Screen name="(tabs)" />
+        </Stack>
+        <ConfirmModalGlobal />
+        <DebugViewportOverlay />
+      </View>
+    </SafeAreaProvider>
+  );
+}
+
