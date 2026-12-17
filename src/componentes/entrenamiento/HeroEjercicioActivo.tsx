@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -59,8 +59,6 @@ interface Props {
   onReemplazar?: () => void;
   onOpciones?: () => void;
   onVerPrevia?: () => void;
-  /** Incrementar este contador abre el tutorial desde fuera del hero. */
-  solicitudTutorial?: number;
 }
 
 export default function HeroEjercicioActivo({
@@ -72,18 +70,8 @@ export default function HeroEjercicioActivo({
   onReemplazar,
   onOpciones,
   onVerPrevia,
-  solicitudTutorial = 0,
 }: Props) {
   const [modalTutorialVisible, setModalTutorialVisible] = useState(false);
-
-  useEffect(() => {
-    if (solicitudTutorial <= 0) return;
-
-    const frame = requestAnimationFrame(() => {
-      setModalTutorialVisible(true);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [solicitudTutorial]);
   const { isCompact } = useLayout();
   const infoParsed = parsearEjercicioInfo({ nombre: nombreEjercicio });
   const nombreParaBuscar = infoParsed.nombreLimpio || nombreEjercicio;
@@ -151,60 +139,55 @@ export default function HeroEjercicioActivo({
           </Text>
         </View>
 
-        {/* Acciones rápidas (en una sola fila horizontal) */}
-        <View style={styles.pillsRow}>
-          <Pressable
-            onPress={() => {
-              vibrarBoton(12);
-              setModalTutorialVisible(true);
-            }}
-            style={({ pressed }) => [styles.pillBtn, pressed && styles.pillBtnPressed]}
-          >
-            <Ionicons name="play" size={11} color={noir.info} />
-            <Text numberOfLines={1} style={styles.pillText}>Tutorial</Text>
-          </Pressable>
+        {/* Acciones rápidas: Reemplazar · Previa · Opciones */}
+        {(Boolean(onReemplazar) || Boolean(onVerPrevia) || Boolean(onOpciones)) && (
+          <View style={styles.pillsRow}>
+            {Boolean(onReemplazar) && (
+              <Pressable
+                onPress={() => {
+                  vibrarBoton(12);
+                  onReemplazar?.();
+                }}
+                style={({ pressed }) => [styles.pillBtn, pressed && styles.pillBtnPressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Reemplazar ejercicio"
+              >
+                <Ionicons name="swap-horizontal" size={14} color={noir.lavender} />
+                <Text numberOfLines={1} style={styles.pillText}>Reemplazar</Text>
+              </Pressable>
+            )}
 
-          {Boolean(onReemplazar) && (
-            <Pressable
-              onPress={() => {
-                vibrarBoton(12);
-                onReemplazar?.();
-              }}
-              style={({ pressed }) => [styles.pillBtn, pressed && styles.pillBtnPressed]}
-            >
-              <Ionicons name="swap-horizontal" size={12} color={noir.lavender} />
-              <Text numberOfLines={1} style={styles.pillText}>Reemplazar</Text>
-            </Pressable>
-          )}
+            {Boolean(onVerPrevia) && (
+              <Pressable
+                onPress={() => {
+                  vibrarBoton(12);
+                  onVerPrevia?.();
+                }}
+                style={({ pressed }) => [styles.pillBtn, pressed && styles.pillBtnPressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Ver historial y previa del ejercicio"
+              >
+                <Ionicons name="analytics-outline" size={14} color={noir.mint} />
+                <Text numberOfLines={1} style={styles.pillText}>Previa</Text>
+              </Pressable>
+            )}
 
-          {Boolean(onVerPrevia) && (
-            <Pressable
-              onPress={() => {
-                vibrarBoton(12);
-                onVerPrevia?.();
-              }}
-              style={({ pressed }) => [styles.pillBtn, pressed && styles.pillBtnPressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Ver historial y evolución del ejercicio"
-            >
-              <Ionicons name="analytics-outline" size={12} color={noir.mint} />
-              <Text numberOfLines={1} style={styles.pillText}>Previa</Text>
-            </Pressable>
-          )}
-
-          {Boolean(onOpciones) && (
-            <Pressable
-              onPress={() => {
-                vibrarBoton(12);
-                onOpciones?.();
-              }}
-              style={({ pressed }) => [styles.pillBtn, pressed && styles.pillBtnPressed]}
-            >
-              <Ionicons name="ellipsis-horizontal" size={12} color={noir.platinum} />
-              <Text numberOfLines={1} style={styles.pillText}>Opciones</Text>
-            </Pressable>
-          )}
-        </View>
+            {Boolean(onOpciones) && (
+              <Pressable
+                onPress={() => {
+                  vibrarBoton(12);
+                  onOpciones?.();
+                }}
+                style={({ pressed }) => [styles.pillBtn, pressed && styles.pillBtnPressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Opciones del ejercicio"
+              >
+                <Ionicons name="ellipsis-horizontal" size={14} color={noir.platinum} />
+                <Text numberOfLines={1} style={styles.pillText}>Opciones</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
       </LinearGradient>
 
       {/* Modal Desplegable de Tutorial y Técnica Paso a Paso */}
@@ -363,23 +346,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 7,
+    gap: 8,
     marginTop: 14,
     width: '100%',
   },
   pillBtn: {
     flex: 1,
+    flexBasis: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    minHeight: 34,
-    backgroundColor: 'rgba(255, 255, 255, 0.035)',
+    gap: 6,
+    minHeight: 38,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.09)',
-    paddingVertical: 6,
-    paddingHorizontal: 6,
-    borderRadius: 9,
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    borderRadius: 10,
   },
   pillBtnPressed: {
     backgroundColor: 'rgba(255, 255, 255, 0.12)',
@@ -388,7 +372,7 @@ const styles = StyleSheet.create({
   pillText: {
     color: noir.platinum,
     fontFamily: fuentes.bold,
-    fontSize: 10.5,
+    fontSize: 11.5,
     letterSpacing: 0.1,
   },
   modalOverlay: {

@@ -81,7 +81,6 @@ export default function TablaSeriesFocus({
   onAnadirSerie,
   onEliminarSerie,
   onActualizarSerie,
-  onToggleUnilateral,
   registrarNodoFoco,
   modoKg = 'kg',
   modoReps = 'reps',
@@ -267,53 +266,6 @@ export default function TablaSeriesFocus({
   return (
     <View style={styles.container}>
       <View style={styles.tableCard}>
-        {/* Cabecera de la tabla */}
-        <View style={styles.tableHead}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.tableKicker}>REGISTRO DE SERIES</Text>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            {onToggleUnilateral && (
-              <Pressable
-                onPress={onToggleUnilateral}
-                style={[
-                  styles.unilateralTogglePill,
-                  esUnilateral && styles.unilateralTogglePillActive,
-                ]}
-                hitSlop={6}
-                accessibilityRole="button"
-                accessibilityLabel="Cambiar modalidad unilateral o bilateral"
-              >
-                <Ionicons
-                  name={esUnilateral ? 'hand-left-outline' : 'body-outline'}
-                  size={10}
-                  color={esUnilateral ? noir.mint : 'rgba(255, 255, 255, 0.48)'}
-                />
-                <Text style={[styles.unilateralToggleText, esUnilateral && styles.unilateralToggleTextActive]}>
-                  {esUnilateral ? 'Unilateral D/I' : 'Bilateral'}
-                </Text>
-              </Pressable>
-            )}
-            {onConfigurarCarga && (resumenEquipo || modoKg !== 'kg') && (
-              <Pressable
-                onPress={() => {
-                  vibrarBoton(10);
-                  onConfigurarCarga();
-                }}
-                style={styles.tableMetaPill}
-                hitSlop={4}
-                accessibilityRole="button"
-                accessibilityLabel="Configurar equipo de carga"
-              >
-                <Ionicons name="options-outline" size={9} color={noir.lavender} />
-                <Text style={styles.tableMetaText} numberOfLines={1}>
-                  {resumenEquipo || labelModoKg[modoKg]}
-                </Text>
-              </Pressable>
-            )}
-          </View>
-        </View>
-
         {/* Encabezado de Columnas */}
         {esUnilateral ? (
           <View style={styles.headerRow}>
@@ -1399,61 +1351,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.24,
     shadowRadius: 20,
     elevation: 5,
-  },
-  tableHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 6,
-    paddingBottom: 10,
-  },
-  tableKicker: {
-    color: noir.info,
-    fontFamily: fuentes.bold,
-    fontSize: 10,
-    letterSpacing: 0.7,
-    textTransform: 'uppercase',
-  },
-  tableMetaPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    minHeight: 21,
-    paddingHorizontal: 6,
-    borderRadius: 6,
-    backgroundColor: 'rgba(179, 148, 255, 0.065)',
-    borderWidth: 1,
-    borderColor: 'rgba(179, 148, 255, 0.22)',
-  },
-  tableMetaText: {
-    color: '#E6DCFF',
-    fontFamily: fuentes.bold,
-    fontSize: 7.2,
-    letterSpacing: 0.15,
-  },
-  unilateralTogglePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    minHeight: 21,
-    paddingHorizontal: 7,
-    borderRadius: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  unilateralTogglePillActive: {
-    backgroundColor: 'rgba(63, 242, 176, 0.1)',
-    borderColor: 'rgba(63, 242, 176, 0.32)',
-  },
-  unilateralToggleText: {
-    fontFamily: fuentes.bold,
-    fontSize: 8,
-    color: 'rgba(255, 255, 255, 0.45)',
-    letterSpacing: 0.15,
-  },
-  unilateralToggleTextActive: {
-    color: noir.mint,
   },
   headerRow: {
     flexDirection: 'row',

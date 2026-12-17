@@ -165,6 +165,25 @@ export default function ConfiguracionCargaEjercicioModal({
                     <Text style={styles.linkText}>Quitar equivalencia</Text>
                   </Pressable>
                 ) : null}
+                <View style={styles.platePresetsWrap}>
+                  {[2.5, 5, 7.5, 10, 12.5, 15, 20].map((peso) => {
+                    const activo = draft.kgPorPlaca === peso;
+                    return (
+                      <Pressable
+                        key={peso}
+                        onPress={() => {
+                          vibrarBoton(10);
+                          cambiar({ kgPorPlaca: peso });
+                        }}
+                        style={[styles.platePresetChip, activo && styles.platePresetChipActive]}
+                      >
+                        <Text style={[styles.platePresetText, activo && styles.platePresetTextActive]}>
+                          {peso} kg
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
               </>
             ) : null}
 
@@ -235,6 +254,11 @@ const styles = StyleSheet.create({
   equivalenceText: { color: noir.info, fontFamily: fuentes.bold, fontSize: 10 },
   linkButton: { alignSelf: 'flex-end', padding: 4 },
   linkText: { color: noir.muted, fontFamily: fuentes.medium, fontSize: 10, textDecorationLine: 'underline' },
+  platePresetsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 2 },
+  platePresetChip: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: 'rgba(255,255,255,0.09)', backgroundColor: 'rgba(255,255,255,0.035)' },
+  platePresetChipActive: { borderColor: 'rgba(63, 242, 176, 0.45)', backgroundColor: 'rgba(63, 242, 176, 0.12)' },
+  platePresetText: { color: noir.muted, fontFamily: fuentes.bold, fontSize: 11 },
+  platePresetTextActive: { color: noir.mint },
   discs: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   disc: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', backgroundColor: 'rgba(255,255,255,0.03)' },
   discActive: { borderColor: 'rgba(92,200,255,0.35)', backgroundColor: 'rgba(92,200,255,0.08)' },

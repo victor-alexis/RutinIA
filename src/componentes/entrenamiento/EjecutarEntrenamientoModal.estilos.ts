@@ -709,6 +709,47 @@ export const styles = StyleSheet.create({
     fontFamily: fuentes.medium,
     marginTop: 1,
   },
+  sheetModeSegment: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(5, 7, 11, 0.7)',
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    padding: 3,
+    gap: 3,
+  },
+  sheetModePill: {
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: 7,
+  },
+  sheetModePillActive: {
+    backgroundColor: 'rgba(63, 242, 176, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(63, 242, 176, 0.42)',
+  },
+  sheetModePillText: {
+    color: 'rgba(255, 255, 255, 0.55)',
+    fontFamily: fuentes.bold,
+    fontSize: 10.5,
+  },
+  sheetModePillTextActive: {
+    color: noir.mint,
+  },
+  sheetPlateBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: 'rgba(179, 148, 255, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(179, 148, 255, 0.3)',
+  },
+  sheetPlateBadgeText: {
+    color: '#E6DCFF',
+    fontFamily: fuentes.bold,
+    fontSize: 10.5,
+  },
   sheetConfigBox: {
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
     borderRadius: 12,

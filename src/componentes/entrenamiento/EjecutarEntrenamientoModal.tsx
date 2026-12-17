@@ -361,9 +361,11 @@ export default function EjecutarEntrenamientoModal({
   const [alcanceAgregar, setAlcanceAgregar] = useState<{ modo: 'solo_hoy' | 'rutina'; posicion: 'final' | 'despues' } | null>(null);
   const [reemplazoMenu, setReemplazoMenu] = useState<{ ejIdx: number } | null>(null);
   const [previaEjercicio, setPreviaEjercicio] = useState<{ ejIdx: number; nombre: string } | null>(null);
-  const [solicitudTutorial, setSolicitudTutorial] = useState(0);
   const [carruselArrastrando, setCarruselArrastrando] = useState(false);
-  const [configuracionCargaIdx, setConfiguracionCargaIdx] = useState<number | null>(null);
+  const [configuracionCargaModal, setConfiguracionCargaModal] = useState<{
+    ejIdx: number;
+    tipo?: TipoCarga;
+  } | null>(null);
   useEffect(() => { leerPreferenciasCarga().then(setPreferenciasCarga).catch(() => undefined); }, []);
   useEffect(() => { ejerciciosStateActualRef.current = ejerciciosState; }, [ejerciciosState]);
   const [confirmacionPermanente, setConfirmacionPermanente] = useState<{
@@ -982,11 +984,10 @@ export default function EjecutarEntrenamientoModal({
       return next;
     });
   };
-  const toggleUnilateralEjercicio = (ejIdx: number) => {
+  const establecerUnilateralEjercicio = (ejIdx: number, activar: boolean) => {
     setEjerciciosState((prev) => {
       const next = prev.map((ej, i) => {
-        if (i !== ejIdx) return ej;
-        const activar = !ej.esUnilateral;
+        if (i !== ejIdx || ej.esUnilateral === activar) return ej;
         return {
           ...ej,
           esUnilateral: activar,
@@ -1025,8 +1026,10 @@ export default function EjecutarEntrenamientoModal({
       ? `Barra ${preferenciaActiva.pesoBarra} kg · ${preferenciaActiva.discosDisponibles.length} discos`
       : `Base ${preferenciaActiva.pesoBase} kg · ${preferenciaActiva.discosDisponibles.length} discos`;
   const ejercicioConfig =
-    configuracionCargaIdx !== null ? ejerciciosState[configuracionCargaIdx] : null;
-  const tipoConfig = ejercicioConfig ? resolverModoCargaEjercicio(ejercicioConfig) : 'kg';
+    configuracionCargaModal !== null ? ejerciciosState[configuracionCargaModal.ejIdx] : null;
+  const tipoConfig = ejercicioConfig
+    ? configuracionCargaModal?.tipo || resolverModoCargaEjercicio(ejercicioConfig)
+    : 'kg';
   /**
    * El encabezado de Carga es la única fuente de verdad del modo. Al cambiarlo
    * se convierten todas las series del ejercicio para que las celdas y el
@@ -2615,7 +2618,6 @@ export default function EjecutarEntrenamientoModal({
                         }
                         indiceEjercicio={indexValido}
                         totalEjercicios={ejerciciosState.length}
-                        solicitudTutorial={solicitudTutorial}
                         onVerPrevia={() => abrirPrevia(indexValido)}
                         onReemplazar={() => abrirReemplazo(indexValido)}
                         onOpciones={() => {
@@ -2628,7 +2630,6 @@ export default function EjecutarEntrenamientoModal({
                         series={seriesFocus}
                         esUnilateral={ejActivo.esUnilateral}
                         nombreEjercicio={ejActivo.nombre}
-                        onToggleUnilateral={() => toggleUnilateralEjercicio(indexValido)}
                         focusCampoActivo={
                           focusTeclado && focusTeclado.ejIdx === indexValido
                             ? {
@@ -2663,7 +2664,7 @@ export default function EjecutarEntrenamientoModal({
                         modoKg={modoKgActivo}
                         modoReps={modoRepsActivo}
                         resumenEquipo={resumenEquipoActivo}
-                        onConfigurarCarga={() => setConfiguracionCargaIdx(indexValido)}
+                        onConfigurarCarga={() => setConfiguracionCargaModal({ ejIdx: indexValido })}
                         onCambiarModoKg={aplicarModoCarga}
                         onCambiarModoReps={aplicarModoReps}
                         onActualizarSerie={(sIdx, patch) => {
@@ -3158,43 +3159,119 @@ export default function EjecutarEntrenamientoModal({
             <View style={styles.sheetHandle} />
             {ejercicioMenu !== null && ejerciciosState[ejercicioMenu] && (() => {
               const ej = ejerciciosState[ejercicioMenu];
+              const idxMenu = ejercicioMenu;
+              const prefMenu = obtenerPreferenciaEjercicio(ej);
               return (
-                <View style={{ gap: 10 }}>
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 10 }}
+                >
                   <View style={{ paddingBottom: 6, borderBottomWidth: 1, borderColor: colores.borde }}>
                     <Text style={styles.sheetTitle}>
                       {ej.nombre}
                     </Text>
                     <Text style={styles.sheetSubtitle}>
-                      4 acciones · {ej.series.length}{' '}
+                      5 acciones · {ej.series.length}{' '}
                       {ej.series.length === 1 ? 'serie registrada' : 'series registradas'}
                     </Text>
                   </View>
-                  {/* Tutorial */}
+
+                  {/* 1. Modificar modalidad: Bilateral / Unilateral D/I */}
+                  <View style={styles.sheetOption}>
+                    <View
+                      style={[
+                        styles.sheetIconBox,
+                        {
+                          backgroundColor: ej.esUnilateral
+                            ? 'rgba(63, 242, 176, 0.14)'
+                            : 'rgba(92, 200, 255, 0.13)',
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name={ej.esUnilateral ? 'hand-left-outline' : 'body-outline'}
+                        size={18}
+                        color={ej.esUnilateral ? noir.mint : noir.info}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.sheetOptionText}>Modalidad</Text>
+                      <Text style={styles.sheetOptionSubtext}>
+                        {ej.esUnilateral ? 'Lado derecho (D) e izquierdo (I)' : 'Ejecución estándar bilateral'}
+                      </Text>
+                    </View>
+                    <View style={styles.sheetModeSegment}>
+                      <Pressable
+                        onPress={() => establecerUnilateralEjercicio(idxMenu, false)}
+                        style={[
+                          styles.sheetModePill,
+                          !ej.esUnilateral && styles.sheetModePillActive,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: !ej.esUnilateral }}
+                      >
+                        <Text
+                          style={[
+                            styles.sheetModePillText,
+                            !ej.esUnilateral && styles.sheetModePillTextActive,
+                          ]}
+                        >
+                          Bilateral
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => establecerUnilateralEjercicio(idxMenu, true)}
+                        style={[
+                          styles.sheetModePill,
+                          ej.esUnilateral && styles.sheetModePillActive,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: ej.esUnilateral }}
+                      >
+                        <Text
+                          style={[
+                            styles.sheetModePillText,
+                            ej.esUnilateral && styles.sheetModePillTextActive,
+                          ]}
+                        >
+                          Unilateral
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  {/* 2. Seleccionar peso por placa */}
                   <Pressable
                     onPress={() => {
                       setEjercicioMenu(null);
                       setTimeout(() => {
-                        setSolicitudTutorial((valor) => valor + 1);
-                      }, 160);
+                        setConfiguracionCargaModal({ ejIdx: idxMenu, tipo: 'placas' });
+                      }, 150);
                     }}
                     style={styles.sheetOption}
                   >
-                    <View style={[styles.sheetIconBox, { backgroundColor: 'rgba(92, 200, 255, 0.13)' }]}>
-                      <Ionicons name="play" size={18} color={noir.info} />
+                    <View style={[styles.sheetIconBox, { backgroundColor: 'rgba(179, 148, 255, 0.14)' }]}>
+                      <Ionicons name="albums-outline" size={18} color="#B394FF" />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.sheetOptionText}>Tutorial</Text>
-                      <Text style={styles.sheetOptionSubtext}>Técnica, animación y anatomía del ejercicio</Text>
+                      <Text style={styles.sheetOptionText}>Peso por placa</Text>
+                      <Text style={styles.sheetOptionSubtext}>
+                        Define la equivalencia en kg de cada placa
+                      </Text>
                     </View>
-                    <Ionicons name="chevron-forward" size={15} color={noir.muted} />
+                    <View style={styles.sheetPlateBadge}>
+                      <Text style={styles.sheetPlateBadgeText}>
+                        {prefMenu.kgPorPlaca ? `${prefMenu.kgPorPlaca} kg` : 'Configurar'}
+                      </Text>
+                    </View>
                   </Pressable>
+
                   {/* Previa / Historial */}
                   <Pressable
                     onPress={() => {
-                      const idx = ejercicioMenu;
                       setEjercicioMenu(null);
                       setTimeout(() => {
-                        abrirPrevia(idx);
+                        abrirPrevia(idxMenu);
                       }, 160);
                     }}
                     style={styles.sheetOption}
@@ -3210,9 +3287,8 @@ export default function EjecutarEntrenamientoModal({
                   </Pressable>
                   <Pressable
                     onPress={() => {
-                      const idx = ejercicioMenu;
                       setEjercicioMenu(null);
-                      abrirReemplazo(idx);
+                      abrirReemplazo(idxMenu);
                     }}
                     style={styles.sheetOption}
                   >
@@ -3228,10 +3304,9 @@ export default function EjecutarEntrenamientoModal({
                   {/* Eliminar Ejercicio */}
                   <Pressable
                     onPress={() => {
-                      const idx = ejercicioMenu;
                       setEjercicioMenu(null);
                       setTimeout(() => {
-                        eliminarEjercicioDeSesion(idx);
+                        eliminarEjercicioDeSesion(idxMenu);
                       }, 150);
                     }}
                     style={[styles.sheetOption, styles.sheetOptionDanger]}
@@ -3244,7 +3319,7 @@ export default function EjecutarEntrenamientoModal({
                       <Text style={styles.sheetOptionSubtext}>Quitar de esta sesión de entrenamiento</Text>
                     </View>
                   </Pressable>
-                </View>
+                </ScrollView>
               );
             })()}
           </Pressable>
@@ -3256,14 +3331,15 @@ export default function EjecutarEntrenamientoModal({
           nombreEjercicio={ejercicioConfig.nombre}
           tipo={tipoConfig}
           preferencia={obtenerPreferenciaEjercicio(ejercicioConfig)}
-          onClose={() => setConfiguracionCargaIdx(null)}
+          onClose={() => setConfiguracionCargaModal(null)}
           onGuardar={(preferencia) => {
-            const idx = configuracionCargaIdx;
+            const idx = configuracionCargaModal?.ejIdx ?? null;
             const actual = idx !== null ? ejerciciosState[idx] : null;
             if (idx === null || !actual) return;
             const normalizada = { ...normalizarPreferenciaCarga(preferencia), tipo: tipoConfig };
             guardarPreferenciaCarga(actual.nombre, normalizada).catch(() => undefined);
             setPreferenciasCarga((prev) => ({ ...prev, [normalizarNombreParaPreferencia(actual.nombre)]: normalizada }));
+            const cambioAPlacas = tipoConfig === 'placas' && resolverModoCargaEjercicio(actual) !== 'placas';
             setEjerciciosState((prev) => {
               const next = prev.map((item, i) => {
                 if (i !== idx) return item;
@@ -3271,15 +3347,16 @@ export default function EjecutarEntrenamientoModal({
                   ...item,
                   modoKg: tipoConfig,
                   series: item.series.map((serie) => {
-                    const principal = recalcularPesoDeCarga(serie.carga, normalizada, serie.peso);
+                    const principal = cambioAPlacas
+                      ? convertirCargaAModo(serie.carga, 'placas', serie.peso, normalizada)
+                      : recalcularPesoDeCarga(serie.carga, normalizada, serie.peso);
                     if (!item.esUnilateral) {
                       return { ...serie, carga: principal.carga, peso: principal.peso };
                     }
-                    const izquierdo = recalcularPesoDeCarga(
-                      serie.cargaI,
-                      normalizada,
-                      serie.pesoI !== undefined && serie.pesoI !== '' ? serie.pesoI : serie.peso
-                    );
+                    const pesoIRef = serie.pesoI !== undefined && serie.pesoI !== '' ? serie.pesoI : serie.peso;
+                    const izquierdo = cambioAPlacas
+                      ? convertirCargaAModo(serie.cargaI, 'placas', pesoIRef, normalizada)
+                      : recalcularPesoDeCarga(serie.cargaI, normalizada, pesoIRef);
                     return {
                       ...serie,
                       carga: principal.carga,
@@ -3293,7 +3370,7 @@ export default function EjecutarEntrenamientoModal({
               guardarDraftAuto(next);
               return next;
             });
-            setConfiguracionCargaIdx(null);
+            setConfiguracionCargaModal(null);
             mostrarSnackbar('Ajustes de carga guardados.');
           }}
         />
