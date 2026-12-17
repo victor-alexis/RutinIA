@@ -18,7 +18,6 @@ import { inicializarCuentas } from '../servicios/cuentas';
 
 import ConfirmModalGlobal from '../componentes/modales/ConfirmModalGlobal';
 import { RutiniaLogo } from '../componentes/comunes/RutiniaLogo';
-import DebugViewportOverlay from '../componentes/depuracion/DebugViewportOverlay';
 
 import { StatusBar } from 'expo-status-bar';
 
@@ -113,7 +112,6 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" />
         </Stack>
         <ConfirmModalGlobal />
-        <DebugViewportOverlay />
       </View>
     </SafeAreaProvider>
   );

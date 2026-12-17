@@ -114,11 +114,8 @@ El código fuente está rigurosamente organizado por función, con nombres en es
 ```
 Rutinia/
 ├── assets/                     # Assets nativos móviles (iconos, splash screens, imágenes estáticas)
-├── docs/                       # Documentación visual, especificaciones y mockups
-│   └── diseno/                 # Diseños de alta fidelidad, paletas y logo final
 ├── public/                     # Archivos estáticos servidos en Web (manifest, favicons, PWA icons)
-├── scripts/                    # Scripts de build, optimización y testing
-│   ├── qa/                     # Scripts de pruebas automatizadas y capturas de regresión visual
+├── scripts/                    # Scripts de build y optimización
 │   ├── setup-canvaskit.js      # Descarga y provisión del binario CanvasKit WASM para Web
 │   └── post-export.js          # Inyección de assets y optimizaciones tras la exportación web
 ├── src/                        # Código fuente de la aplicación
@@ -146,7 +143,6 @@ Rutinia utiliza **Expo Router** para la navegación. Los nombres dentro de `src/
 | :--- | :--- | :--- |
 | `src/app/_layout.tsx` | Stack Raíz | Configuración global del Stack de navegación, temas y proveedores. |
 | `src/app/+html.tsx` | Plantilla Web | HTML head, inyección de fuentes Google Fonts, meta tags y CanvasKit Skia. |
-| `src/app/+not-found.tsx` | Fallback 404 | Pantalla mostrada ante rutas no existentes con redirección a inicio. |
 | `src/app/(tabs)/_layout.tsx` | Tab Navigator | Barra de navegación inferior flotante con efecto spotlight (`BarraPestanasSpotlight`). |
 | `src/app/(tabs)/index.tsx` | `/` (Hoy / Semana) | Pantalla principal. Carrusel 3D de la semana, rutina activa del día y accesos a sesiones. |
 | `src/app/(tabs)/rutinas.tsx` | `/rutinas` | Catálogo de rutinas, creador interactivo, gestor de planes y selector de ejercicios. |
@@ -171,7 +167,6 @@ Los componentes de interfaz están clasificados por contexto funcional en Pascal
 - **`cuenta/`**: Modal de gestión de perfiles e inicio de sesión (`MenuOpcionesModal`).
 - **`modales/`**: Diálogos globales (`ConfirmModalGlobal`).
 - **`efectos/`**: Shaders y efectos avanzados de Skia/Reanimated (`BotonMetalLiquido`, `BotonYoungNewt`, `TextoBrillante`, `TextoGradiente`, `RutiniaLogo`, shaders en `boton-radiante/` y `metal-liquido/`).
-- **`depuracion/`**: Utilidades de telemetría y viewport overlay (`DebugViewportOverlay`).
 
 ### 2. Servicios de Datos (`src/servicios/`)
 Encapsulan las consultas a Supabase y la lógica transaccional:
@@ -183,7 +178,6 @@ Encapsulan las consultas a Supabase y la lógica transaccional:
 | `planes.ts` | `planes_entrenamiento`, `rutinas`, `ejercicios_rutina`, `registros_entrenamiento`, `ejercicios_registro` | Gestión de planes integrales de entrenamiento a medio/largo plazo. |
 | `notas.ts` | `notas` | CRUD de notas de texto enriquecido, categorías y fijación de elementos. |
 | `favoritosBiblioteca.ts` | `favoritos_biblioteca`, `listas_biblioteca` | Marcado de ejercicios favoritos y colecciones personalizadas. |
-| `catalogo.ts` | `ejercicios_catalogo` | Sincronización del catálogo base de ejercicios del sistema. |
 | `cuentas.ts` | RPC `eliminar_mi_cuenta` | Sincronización de perfiles locales/nube y baja de cuenta. |
 | `progreso.ts` | *(Cálculos en memoria)* | Algoritmos de estimación de 1RM (Epley/Brzycki), balance de volumen y fatiga muscular. |
 | `bibliotecaEjercicios.ts` | *(Catálogo estático/tipos)* | Filtros por equipamiento, nivel, grupo muscular primario y secundario. |
@@ -242,7 +236,7 @@ RutinIA está optimizada para desplegarse en **Vercel** como una Progressive Web
 - **Convención de Nombres de Archivo:**
   - Componentes: `PascalCase.tsx` (ej. `TarjetaRutinaEnVivo.tsx`).
   - Estilos de componentes extraídos: `<NombreComponente>.estilos.ts` (ej. `TarjetaRutinaEnVivo.estilos.ts`).
-  - Utilidades, servicios, hooks y constantes: `camelCase.ts` (ej. `hapticos.ts`, `catalogo.ts`, `useLayout.ts`).
+  - Utilidades, servicios, hooks y constantes: `camelCase.ts` (ej. `hapticos.ts`, `planes.ts`, `useLayout.ts`).
   - Extensiones de plataforma: `*.web.tsx` para web y `*.native.tsx` para móvil.
 - **Expo Router:**
   - Las rutas viven exclusivamente en `src/app/`.
