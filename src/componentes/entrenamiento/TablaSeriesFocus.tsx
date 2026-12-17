@@ -561,7 +561,11 @@ export default function TablaSeriesFocus({
                 ESTADO · SERIE {String(serieEstado.setNum).padStart(2, '0')}
               </Text>
               <Text style={styles.estadoDropdownSub}>
-                {serieEstado.completado ? 'Completada (✓)' : 'Pendiente (✕)'}
+                {serieEstado.estado === 'no_hecha'
+                  ? 'No hecha (✕)'
+                  : serieEstado.completado
+                  ? 'Completada (✓)'
+                  : 'Pendiente'}
               </Text>
             </View>
             <Pressable
@@ -593,26 +597,34 @@ export default function TablaSeriesFocus({
             <Pressable
               style={[
                 styles.colDropdownItem,
-                !serieEstado.completado && styles.colDropdownItemActivo,
+                serieEstado.estado === 'no_hecha' && styles.colDropdownItemActivoNoHecha,
               ]}
               onPress={() => {
                 vibrarBoton(10);
+                const esNoHecha = serieEstado.estado === 'no_hecha';
                 aplicarEstadoSerie({
                   completado: false,
-                  estado: serieEstado.estado === 'no_hecha' ? 'normal' : serieEstado.estado,
+                  estado: esNoHecha ? 'normal' : 'no_hecha',
                 });
               }}
             >
               <Ionicons name="close-circle" size={15} color="#F87171" />
               <View style={{ flex: 1 }}>
-                <Text style={[styles.colDropdownItemText, !serieEstado.completado && styles.colDropdownItemTextActivo]}>
-                  Pendiente (✕)
+                <Text
+                  style={[
+                    styles.colDropdownItemText,
+                    serieEstado.estado === 'no_hecha' && styles.colDropdownItemTextActivo,
+                  ]}
+                >
+                  {serieEstado.estado === 'no_hecha' ? 'Volver a pendiente' : 'No hecha (✕)'}
                 </Text>
                 <Text style={styles.colDropdownItemSub}>
-                  Mantiene la serie abierta para completarla después
+                  {serieEstado.estado === 'no_hecha'
+                    ? 'Mantiene la serie abierta para completarla después'
+                    : 'No suma al entrenamiento; puedes cambiarlo después'}
                 </Text>
               </View>
-              {!serieEstado.completado && (
+              {serieEstado.estado === 'no_hecha' && (
                 <Ionicons name="checkmark" size={14} color={noir.mint} />
               )}
             </Pressable>
@@ -696,9 +708,7 @@ export default function TablaSeriesFocus({
                   ref={filaEnfocada && focusCampoActivo?.dropIdx === undefined ? registrarNodoFoco : undefined}
                   style={[
                     styles.serieRow,
-                    esObjetivo && !s.completado && styles.serieRowObjetivo,
-                    filaEnfocada && !s.completado && styles.serieRowFocus,
-                    s.completado && styles.serieRowCompletada,
+                    s.completado && s.estado !== 'no_hecha' && styles.serieRowCompletada,
                     s.estado === 'no_hecha' && styles.serieRowNoHecha,
                   ]}
                 >
@@ -920,7 +930,9 @@ export default function TablaSeriesFocus({
                       }}
                       style={[
                         styles.estadoBtn,
-                        s.completado ? styles.estadoBtnDoneActive : styles.estadoBtnDoneIdle,
+                        s.completado && s.estado !== 'no_hecha'
+                          ? styles.estadoBtnDoneActive
+                          : styles.estadoBtnDoneIdle,
                       ]}
                       hitSlop={4}
                       accessibilityRole="button"
@@ -929,29 +941,34 @@ export default function TablaSeriesFocus({
                       <Ionicons
                         name="checkmark"
                         size={13}
-                        color={s.completado ? '#FFFFFF' : 'rgba(63, 242, 176, 0.72)'}
+                        color={s.completado && s.estado !== 'no_hecha' ? '#FFFFFF' : 'rgba(63, 242, 176, 0.72)'}
                       />
                     </Pressable>
                     <Pressable
                       onPress={() => {
                         vibrarBoton(10);
+                        const esNoHecha = s.estado === 'no_hecha';
                         onActualizarSerie(sIdx, {
                           completado: false,
-                          estado: s.estado === 'no_hecha' ? 'normal' : s.estado,
+                          estado: esNoHecha ? 'normal' : 'no_hecha',
                         });
                       }}
                       style={[
                         styles.estadoBtn,
-                        !s.completado ? styles.estadoBtnPendActive : styles.estadoBtnPendIdle,
+                        s.estado === 'no_hecha' ? styles.estadoBtnPendActive : styles.estadoBtnPendIdle,
                       ]}
                       hitSlop={4}
                       accessibilityRole="button"
-                      accessibilityLabel={`Marcar serie ${s.setNum} como pendiente`}
+                      accessibilityLabel={
+                        s.estado === 'no_hecha'
+                          ? `Marcar serie ${s.setNum} como pendiente`
+                          : `Marcar serie ${s.setNum} como no hecha`
+                      }
                     >
                       <Ionicons
                         name="close"
                         size={13}
-                        color={!s.completado ? '#FFFFFF' : 'rgba(248, 113, 113, 0.6)'}
+                        color={s.estado === 'no_hecha' ? '#FFFFFF' : 'rgba(248, 113, 113, 0.6)'}
                       />
                     </Pressable>
                   </View>
@@ -1438,20 +1455,13 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.055)',
     backgroundColor: 'rgba(255, 255, 255, 0.025)',
   },
-  serieRowObjetivo: {
-    borderColor: 'rgba(20, 184, 166, 0.5)',
-    backgroundColor: 'rgba(20, 184, 166, 0.08)',
-  },
-  serieRowFocus: {
-    borderColor: 'rgba(92, 200, 255, 0.34)',
-    backgroundColor: 'rgba(92, 200, 255, 0.04)',
-  },
   serieRowCompletada: {
-    borderColor: 'rgba(20, 184, 166, 0.58)',
-    backgroundColor: 'rgba(20, 184, 166, 0.09)',
+    borderColor: 'rgba(23, 201, 100, 0.38)',
+    backgroundColor: 'rgba(23, 201, 100, 0.08)',
   },
   serieRowNoHecha: {
-    opacity: 0.48,
+    borderColor: 'rgba(239, 83, 80, 0.38)',
+    backgroundColor: 'rgba(239, 83, 80, 0.08)',
   },
   serieStrike: {
     position: 'absolute',

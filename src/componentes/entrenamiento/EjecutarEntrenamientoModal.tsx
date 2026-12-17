@@ -1457,23 +1457,7 @@ export default function EjecutarEntrenamientoModal({
   const toggleCompletarSerie = (ejIndex: number, sIndex: number) => {
     const s = ejerciciosState[ejIndex]?.series[sIndex];
     if (!s) return;
-    // El check de una serie "No hecha" la reactiva; no la marca completada.
-    if (s.estado === 'no_hecha') {
-      setEjerciciosState((prev) => {
-        const next = prev.map((ej, index) => index !== ejIndex ? ej : {
-          ...ej,
-          series: ej.series.map((serie, indexSerie) => indexSerie !== sIndex ? serie : {
-            ...serie,
-            estado: 'normal' as const,
-            completado: false,
-          }),
-        });
-        guardarDraftAuto(next);
-        return next;
-      });
-      return;
-    }
-    if (!s.completado) {
+    if (!s.completado || s.estado === 'no_hecha') {
       if (s.esDropset && s.drops.length > 0) {
         const dropIncompleto = s.drops.find((d) => !d.reps || d.reps.trim() === '' || Number(d.reps) <= 0);
         if (dropIncompleto) {

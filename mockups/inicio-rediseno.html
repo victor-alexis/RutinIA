@@ -1,0 +1,1070 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RutinIA · Inicio · Componentes exactos</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+<style>
+  /* Tokens reales: src/constantes/noir.ts + colores.ts */
+  :root {
+    --bg: #040507;
+    --card: #0F0F0F;
+    --routine: #14161C;
+    --line: rgba(255,255,255,.08);
+    --glass: rgba(255,255,255,.05);
+    --text: #F2F6FC;
+    --platinum: #C9D1DD;
+    --muted: #98A1AF;
+    --info: #5CC8FF;
+    --mint: #3FF2B0;
+    --champagne: #FFD166;
+    --lavender: #B394FF;
+    --font: 'Outfit', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background:
+      radial-gradient(900px 600px at 15% 8%, rgba(92,200,255,.06), transparent 60%),
+      radial-gradient(800px 600px at 92% 92%, rgba(179,148,255,.05), transparent 60%),
+      #07080b;
+    color: var(--text);
+    font-family: var(--font);
+    display: flex;
+    justify-content: center;
+    padding: 26px 16px 48px;
+  }
+  .board { display: flex; align-items: flex-start; gap: 30px; max-width: 1040px; width: 100%; justify-content: center; }
+
+  /* Marco del teléfono */
+  .phone-shell { flex-shrink: 0; position: relative; width: 413px; height: 872px; border-radius: 58px; padding: 10px;
+    background: linear-gradient(145deg, #2c2f38 0%, #111318 22%, #07080b 50%, #1a1c23 78%, #30333c 100%);
+    box-shadow: 0 0 0 1px rgba(255,255,255,.10), 0 40px 90px rgba(0,0,0,.75), 0 0 80px rgba(92,200,255,.06);
+  }
+  .phone-shell::after { content: ''; position: absolute; inset: 10px; border-radius: 48px; pointer-events: none;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); z-index: 90; }
+  .screen { position: relative; width: 393px; height: 852px; border-radius: 49px; overflow: hidden; background: #040507;
+    font-family: var(--font); color: var(--text); isolation: isolate; -webkit-font-smoothing: antialiased; }
+
+  /* FondoNegroGradiente.tsx — gradiente exacto + aura especular */
+  .bg-gradient { position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(180deg, #07090D 0%, #040507 12%, #040507 30%, #040507 64%, #05070A 84%, #080A0F 100%); }
+  .specular-aura { position: absolute; top: 96px; left: 50%; width: 360px; height: 360px; margin-left: -180px; border-radius: 360px;
+    background: radial-gradient(circle, rgba(220,235,255,.045) 0%, rgba(255,255,255,.012) 40%, transparent 70%);
+    filter: blur(44px); pointer-events: none; }
+
+  /* Barra de estado (decorativa del dispositivo) */
+  .statusbar { position: absolute; top: 0; left: 0; right: 0; height: 47px; z-index: 40; display: flex; align-items: flex-end; justify-content: space-between;
+    padding: 0 27px 7px 33px; pointer-events: none; font-size: 14.5px; font-weight: 600; letter-spacing: -.01em; color: #fff; }
+  .sb-icons { display: flex; align-items: center; gap: 5px; }
+
+  /* Contenedor del home: src/app/(tabs)/index.tsx — gutter 20, top 47+4, bottom tabBarHeight 62 + 12 = 74 */
+  .app { position: absolute; inset: 0; padding: 51px 20px 74px; display: flex; flex-direction: column; z-index: 10; }
+
+  /* ── EncabezadoEditorial.tsx ─────────────────────────────── */
+  .header { height: 32px; margin-bottom: 12px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; position: relative; z-index: 60; }
+  .brand-lockup { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .logo-metal { position: relative; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: #000; flex-shrink: 0;
+    box-shadow: 0 0 9px rgba(244,119,50,.35); }
+  .logo-metal .logo-spin { position: absolute; inset: -60%;
+    background: conic-gradient(from 0deg, #120703, #321006, #67210C, #B74616, #FFD0A8, #F47732, #8E3011, #210A04,
+      #120703, #321006, #67210C, #B74616, #FFD0A8, #F47732, #8E3011, #210A04, #120703);
+    animation: logoSpin 4.5s linear infinite; filter: contrast(1.2) blur(.2px); }
+  @keyframes logoSpin { to { transform: rotate(360deg); } }
+  .logo-metal .logo-inner { position: absolute; inset: 2.56px; border-radius: 50%; background: #000; display: grid; place-items: center; }
+  .brand-wordmark { display: flex; align-items: flex-end; gap: 4px; min-width: 0; }
+  .wordmark-text { display: inline-block; font-size: 21px; line-height: 24px; font-weight: 800; letter-spacing: -.55px;
+    background-clip: text; -webkit-background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+    background-image: repeating-linear-gradient(90deg, #FFFFFF 0%, #EDF3FB 60%, #AAB5C6 120%, #EAF1FA 180%, #FFFFFF 240%, #FFFFFF 300%); }
+  .brand-dot { width: 4px; height: 4px; border-radius: 2px; background: #F2F6FC; margin-bottom: 4px;
+    box-shadow: 0 0 4px rgba(226,239,255,.55); }
+  .avatar-wrap { position: relative; width: 32px; height: 32px; flex-shrink: 0; }
+  .avatar-mask { width: 32px; height: 32px; border-radius: 16px; border: 1px solid rgba(255,255,255,.13); overflow: hidden; display: grid; place-items: center;
+    background: linear-gradient(135deg, #9E1C30 0%, #15171F 100%); color: #fff; font-weight: 700; font-size: 12px; line-height: 1; }
+  .avatar-status { position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border-radius: 9px; background: #3FF2B0;
+    border: 2px solid #080A0F; box-shadow: 0 0 3px rgba(63,242,176,.8); }
+
+  /* ── Saludo editorial ─────────────────────────────────────── */
+  .greeting { padding: 0 1px; margin-bottom: 12px; flex-shrink: 0; }
+  .eyebrow-row { display: flex; align-items: center; gap: 7px; }
+  .eyebrow-dot { width: 4px; height: 4px; border-radius: 2px; background: #F2F6FC; box-shadow: 0 0 4px rgba(226,239,255,.55); }
+  .eyebrow-text { font-size: 9px; font-weight: 600; letter-spacing: 1.3px; color: #98A1AF; text-transform: uppercase; line-height: normal; }
+  .greeting-title { margin: 7px 0 0; font-size: 24px; line-height: 27px; font-weight: 700; letter-spacing: -.84px; color: #F2F6FC; white-space: nowrap; }
+
+  /* ── CarruselSemana3D.tsx ─────────────────────────────────── */
+  .carousel-wrap { margin-bottom: 8px; flex-shrink: 0; }
+  .carousel-outer { position: relative; background: #121215; border-radius: 22px; border: 1px solid rgba(255,255,255,.08); padding: 7px;
+    box-shadow: 0 8px 11px rgba(0,0,0,.35); }
+  .carousel-row { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+  .nav-arrow { width: 32px; height: 32px; border-radius: 16px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08);
+    display: grid; place-items: center; color: #C9D1DD; z-index: 20; cursor: pointer; flex-shrink: 0; padding: 0; transition: background .15s; }
+  .nav-arrow:hover { background: rgba(255,255,255,.10); }
+  .nav-arrow:active { transform: scale(.94); }
+  .carousel-stage { flex: 1; height: 72px; position: relative; display: flex; align-items: center; justify-content: center;
+    touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+  .carousel-stage:active { cursor: grabbing; }
+  .day-face { position: absolute; top: 6px; left: 50%; width: 44px; height: 58px; margin-left: -22px; will-change: transform, opacity; transform-origin: center center; }
+  .day-pill { width: 100%; height: 100%; border-radius: 14px; border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.04);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 5px 0; gap: 2px;
+    cursor: pointer; position: relative; overflow: hidden; font-family: inherit; }
+  .day-pill.today { background: rgba(92,200,255,.16); border-color: #5CC8FF; }
+  .day-pill.selected { background: #FFFFFF; border-color: rgba(255,255,255,.82);
+    box-shadow: 0 9px 23px rgba(206,225,247,.25), 0 0 18px rgba(240,248,255,.18), inset 0 1px 0 rgba(255,255,255,.9); }
+  .day-gradient { display: none; position: absolute; inset: 0; border-radius: 14px; pointer-events: none;
+    background: linear-gradient(180deg, #FFFFFF 0%, #EDF2F9 50%, #C9D4E3 100%); }
+  .day-pill.selected .day-gradient { display: block; }
+  .day-dow, .day-num, .day-dots { position: relative; z-index: 1; }
+  .day-dow { font-size: 8px; font-weight: 700; letter-spacing: .64px; text-transform: uppercase; line-height: 1.25; color: #98A1AF; }
+  .day-num { font-size: 14px; font-weight: 800; letter-spacing: -.28px; line-height: 1.25; color: #F0F3F8; }
+  .day-pill.today .day-dow { color: #5CC8FF; }
+  .day-pill.selected .day-dow { color: rgba(9,12,18,.56); }
+  .day-pill.selected .day-num { color: #090B0F; }
+  .day-dots { height: 5px; display: flex; align-items: center; justify-content: center; gap: 3px; }
+  .day-dot { width: 4.5px; height: 4.5px; border-radius: 2.25px; background: rgba(255,255,255,.16); }
+  .day-dot.info { background: #5CC8FF; }
+  .day-dot.champagne { background: #FFD166; }
+  .day-pill.selected .day-dot { background: rgba(9,12,18,.62); }
+  .day-check { width: 9px; height: 9px; display: block; color: #3FF2B0; }
+  .day-pill.selected .day-check { color: rgba(9,12,18,.62); }
+  /* ── PanelBrillo.tsx + TarjetaDiaPrincipal.tsx ───────────── */
+  .panel-brillo { position: relative; flex: 1; min-height: 0; border-radius: 20px; padding: 14px; background: #0F0F0F;
+    border: 1px solid rgba(255,255,255,.15); overflow: hidden; display: flex; flex-direction: column;
+    box-shadow: 0 0 50px 0px rgba(226,239,255,.52), inset 0 0 90px 0px rgba(226,239,255,.24); }
+  .panel-hairline { position: absolute; top: 0; left: 14px; right: 14px; height: 1px; z-index: 3; pointer-events: none;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.16), transparent); }
+  .panel-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; position: relative; z-index: 2; }
+  .panel-scroll::-webkit-scrollbar { display: none; }
+  .panel-content { min-height: 100%; display: flex; flex-direction: column; gap: 10px; padding: 4px 0; }
+  .panel-content.empty { justify-content: center; }
+
+  /* TarjetaRutinaEnVivo — variante home */
+  .routine-card { background: #14161C; border-radius: 18px; padding: 12px; border: 1px solid rgba(255,255,255,.08);
+    display: flex; flex-direction: column; gap: 9px; box-shadow: 0 8px 10px rgba(0,0,0,.22); flex-shrink: 0; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .badge-plan-home { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 9999px;
+    border: 1px solid rgba(92,200,255,.55); background: linear-gradient(135deg, rgba(92,200,255,.24), rgba(92,200,255,.075));
+    box-shadow: 0 0 8px rgba(92,200,255,.25); flex-shrink: 1; min-width: 0; overflow: hidden; }
+  .plan-dot { width: 6px; height: 6px; border-radius: 3px; background: #5CC8FF; box-shadow: 0 0 6px rgba(92,200,255,.95); flex-shrink: 0; }
+  .plan-text { color: #5CC8FF; font-weight: 700; font-size: 10px; letter-spacing: .8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+  .head-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .badge-live-home { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 9999px;
+    border: 1px solid rgba(63,242,176,.55); background: linear-gradient(135deg, rgba(63,242,176,.22), rgba(63,242,176,.06));
+    box-shadow: 0 0 8px rgba(63,242,176,.25); }
+  .live-dot-wrap { position: relative; width: 9px; height: 9px; display: grid; place-items: center; flex-shrink: 0; }
+  .live-halo { position: absolute; width: 9px; height: 9px; border-radius: 4.5px; background: #3FF2B0; animation: liveHalo 2.4s ease-in-out infinite; }
+  @keyframes liveHalo { 0%, 100% { transform: scale(1); opacity: .38; } 50% { transform: scale(2.15); opacity: .66; } }
+  .live-core { position: relative; width: 6px; height: 6px; border-radius: 3px; background: #3FF2B0; box-shadow: 0 0 6px rgba(63,242,176,.95); }
+  .live-text { color: #3FF2B0; font-weight: 700; font-size: 10px; letter-spacing: .8px; white-space: nowrap; line-height: 1.2; }
+  .icon-btn-home { width: 26px; height: 26px; border-radius: 13px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.08);
+    display: grid; place-items: center; color: #98A1AF; padding: 0; cursor: pointer; flex-shrink: 0; }
+  .icon-btn-home:active { transform: scale(.92); }
+  .badge-pending-home { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 9999px;
+    border: 1px solid rgba(92,200,255,.45); background: linear-gradient(135deg, rgba(92,200,255,.18), rgba(92,200,255,.045));
+    box-shadow: 0 0 8px rgba(92,200,255,.2); color: #D9F0FF; font-weight: 700; font-size: 10px; letter-spacing: .8px; white-space: nowrap; line-height: 1.2; }
+  .badge-done-home { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 9999px;
+    border: 1px solid rgba(63,242,176,.5); background: linear-gradient(135deg, rgba(63,242,176,.18), rgba(63,242,176,.05));
+    box-shadow: 0 0 8px rgba(63,242,176,.2); color: #3FF2B0; font-weight: 700; font-size: 10px; letter-spacing: .8px; white-space: nowrap; line-height: 1.2; }
+  .routine-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.3px; color: #FFFFFF; line-height: normal; }
+  .timer-area { display: flex; flex-direction: column; gap: 7px; width: 100%; }
+  .timer-pills-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .timer-box-home { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 10px;
+    border: 1px solid rgba(255,209,102,.45); background: rgba(255,209,102,.08); align-self: flex-start; }
+  .timer-box-home svg { color: #FFD166; flex-shrink: 0; }
+  .timer-text-home { font-weight: 700; font-size: 14px; color: #FFFFFF; letter-spacing: .1px; white-space: nowrap; line-height: 1.2; }
+  .timer-label-home { font-weight: 700; font-size: 9px; color: #FFD166; letter-spacing: .8px; text-transform: uppercase; white-space: nowrap; line-height: 1.2; }
+  .timer-box-done { border-color: rgba(63,242,176,.45); background: rgba(63,242,176,.08); flex-wrap: wrap; }
+  .timer-box-done svg { color: #3FF2B0; }
+  .timer-box-done .timer-label-home { color: #3FF2B0; }
+  .series-pill-home { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 10px;
+    border: 1px solid rgba(179,148,255,.45); background: rgba(179,148,255,.08); align-self: flex-start; }
+  .series-pill-home svg { color: #B394FF; flex-shrink: 0; }
+  .series-pill-pending { border-color: rgba(179,148,255,.42); }
+  .series-pill-done { border-color: rgba(63,242,176,.45); background: rgba(63,242,176,.08); }
+  .series-pill-done svg { color: #3FF2B0; }
+  .series-text-home { font-weight: 700; font-size: 12.5px; color: #FFFFFF; white-space: nowrap; line-height: 1.2; }
+  .series-pct-home { font-weight: 600; font-size: 11px; color: #B394FF; white-space: nowrap; line-height: 1.2; }
+  .series-pill-done .series-pct-home { color: #3FF2B0; }
+  .progress-container { width: 100%; height: 3.5px; background: rgba(255,255,255,.08); border-radius: 2px; overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 2px; background: linear-gradient(90deg, #5CC8FF, #B394FF, #F2EEFF); width: 4%; transition: width .5s ease; }
+  .progress-fill.done { width: 100%; background: linear-gradient(90deg, #3FF2B0, #5CC8FF); }
+  .next-row-home { display: flex; align-items: center; gap: 7px; padding: 6.5px 11px; border-radius: 8px;
+    border: 1px solid rgba(92,200,255,.22); border-left: 2.5px solid #5CC8FF; background: rgba(92,200,255,.06); }
+  .next-row-home svg { color: #5CC8FF; flex-shrink: 0; }
+  .next-text-home { flex: 1; min-width: 0; font-weight: 500; font-size: 11.5px; color: #98A1AF; line-height: 16px; }
+  .next-text-home b { color: #FFFFFF; font-weight: 700; }
+  .next-text-home span { color: #98A1AF; font-weight: 400; }
+  .footer-row-home { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; }
+  .metric-chips-home { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .chip-home { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; border-radius: 8px; }
+  .chip-home.ex { background: rgba(92,200,255,.08); border: 1px solid rgba(92,200,255,.22); }
+  .chip-home.ex svg { color: #5CC8FF; }
+  .chip-home.series { background: rgba(179,148,255,.08); border: 1px solid rgba(179,148,255,.22); }
+  .chip-home.series svg { color: #B394FF; }
+  .chip-text-home { font-weight: 700; font-size: 11px; color: #DCE3EC; line-height: 1.2; white-space: nowrap; }
+  .action-btn-home { flex-shrink: 0; border-radius: 9999px; border: 1px solid rgba(255,255,255,.95); background: transparent; padding: 0; cursor: pointer;
+    box-shadow: 0 4px 14px rgba(0,0,0,.25), 0 0 0 1px rgba(255,255,255,.9); transition: transform .16s ease, box-shadow .16s ease, opacity .16s ease; }
+  .action-gradient { display: flex; align-items: center; gap: 8px; padding: 5px 14px 5px 6px; border-radius: 9999px; background: linear-gradient(135deg, #FFFFFF, #F4F7FB, #E5ECF6); }
+  .action-gradient.pending { background: linear-gradient(135deg, #FFFFFF, #F4F9FF, #E4EFFE); }
+  .action-gradient.done { background: linear-gradient(135deg, #FFFFFF, #F5FAF7, #E5F2EC); }
+  .action-icon-home { width: 24px; height: 24px; border-radius: 12px; background: #090B0F; display: grid; place-items: center; color: #FFFFFF; flex-shrink: 0; }
+  .action-text-home { font-weight: 700; font-size: 13px; color: #090B0F; letter-spacing: -.1px; white-space: nowrap; line-height: 1.2; }
+  @media (hover: hover) { .action-btn-home:hover { transform: translateY(-1px); box-shadow: 0 7px 18px rgba(0,0,0,.32), 0 0 0 1px rgba(255,255,255,.95); } }
+  .action-btn-home:active { transform: scale(.96); opacity: .92; }
+
+  /* TarjetaDiaPrincipal — notas y extras exactos */
+  .section-notes, .section-extras { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; flex-shrink: 0; }
+  .section-header-row { display: flex; align-items: center; gap: 6px; padding: 0 2px; }
+  .section-header-text { font-weight: 700; font-size: 10.5px; letter-spacing: .8px; text-transform: uppercase; line-height: 1.2; }
+  .section-notes .section-header-row svg, .section-notes .section-header-text { color: #5CC8FF; }
+  .section-extras .section-header-row svg, .section-extras .section-header-text { color: #FFD166; }
+  .notes-list { display: flex; flex-direction: column; gap: 6px; }
+  .note-card { background: rgba(20,20,24,.85); border-radius: 14px; padding: 11px 12px; border: 1px solid rgba(255,255,255,.06);
+    border-left: 3.5px solid var(--acc); display: flex; flex-direction: column; gap: 4px; }
+  .note-top { display: flex; align-items: center; gap: 8px; }
+  .note-cat { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 6px;
+    color: var(--acc); background: var(--acc-bg); border: 1px solid var(--acc-bd); font-weight: 700; font-size: 9px; letter-spacing: .6px; text-transform: uppercase; line-height: 1.2; flex-shrink: 0; }
+  .note-title { flex: 1; font-size: 14px; font-weight: 700; color: #FFFFFF; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .note-body { margin: 2px 0 0; font-size: 12px; font-weight: 400; color: #98A1AF; line-height: 17px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .extras-list { display: flex; flex-direction: column; gap: 6px; }
+  .extra-card { background: rgba(20,20,24,.85); border-radius: 14px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.06);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .extra-left { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; }
+  .extra-left svg { flex-shrink: 0; }
+  .extra-name { flex: 1; font-weight: 700; font-size: 13.5px; color: #FFFFFF; line-height: 18px; }
+  .extra-badge { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.10); padding: 4px 8px; border-radius: 8px; flex-shrink: 0; }
+  .extra-badge-text { font-weight: 600; font-size: 11px; color: #98A1AF; line-height: 1.2; white-space: nowrap; }
+
+  /* Estado vacío (TarjetaDiaPrincipal) */
+  .empty-container { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px 0; gap: 10px; }
+  .empty-icon-box { width: 52px; height: 52px; border-radius: 26px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12);
+    display: grid; place-items: center; color: rgba(255,255,255,.7);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 0 26px rgba(226,239,255,.07); }
+  .empty-title { margin: 0; font-weight: 700; font-size: 15px; letter-spacing: -.15px; color: #FFFFFF; }
+  .empty-sub { margin: 0; font-weight: 400; font-size: 12px; line-height: 17px; color: rgba(255,255,255,.6); text-align: center; max-width: 245px; padding: 0 20px; }
+  /* ── BotonMetalLiquido.tsx — dock inferior ───────────────── */
+  .my-dia-wrap { width: 100%; padding-top: 8px; flex-shrink: 0; }
+  .metal-btn { position: relative; display: block; width: 100%; height: 54px; border-radius: 27px; border: 0; padding: 0; background: transparent; cursor: pointer;
+    box-shadow: 0 10px 20px rgba(0,0,0,.35); overflow: hidden; transition: transform .18s cubic-bezier(.2,.9,.3,1.2); }
+  .metal-btn:active { transform: scale(.975); }
+  .metal-ring { position: absolute; inset: 0; border-radius: 27px; overflow: hidden;
+    background: linear-gradient(115deg, #7d828a 0%, #f6f8fb 9%, #8b9098 18%, #ffffff 26%, #565b62 35%, #c8cdd4 44%, #ffffff 52%,
+      #71767d 60%, #eef1f5 70%, #5f646b 79%, #ffffff 86%, #9aa0a8 93%, #6b7077 100%);
+    background-size: 260% 260%; animation: liquidChrome 6.5s ease-in-out infinite alternate; filter: contrast(1.12) saturate(.92); }
+  .metal-ring::before { content: ''; position: absolute; inset: -40%;
+    background: repeating-conic-gradient(from 0deg, rgba(255,255,255,.55) 0deg 8deg, transparent 8deg 26deg, rgba(0,0,0,.35) 26deg 33deg, transparent 33deg 54deg);
+    mix-blend-mode: overlay; animation: liquidSwirl 9s linear infinite; opacity: .55; }
+  .metal-ring::after { content: ''; position: absolute; inset: 0;
+    background: linear-gradient(115deg, transparent 35%, rgba(255,70,50,.24) 45%, transparent 52%, rgba(70,120,255,.22) 60%, transparent 68%);
+    background-size: 200% 200%; animation: chromatic 5s ease-in-out infinite alternate; mix-blend-mode: screen; }
+  @keyframes liquidChrome { 0% { background-position: 0% 40%; } 100% { background-position: 100% 60%; } }
+  @keyframes liquidSwirl { to { transform: rotate(360deg); } }
+  @keyframes chromatic { 0% { background-position: 0% 0%; } 100% { background-position: 100% 100%; } }
+  .metal-body { position: absolute; top: 4px; left: 4px; right: 4px; bottom: 4px; border-radius: 23px; background: #05070B;
+    border: 1px solid rgba(255,255,255,.08); display: flex; align-items: center; justify-content: center; padding: 0 22px; z-index: 1; gap: 10px; }
+  .metal-title { font-family: var(--font); font-weight: 700; font-size: 16px; letter-spacing: -.2px; color: #FFFFFF; line-height: 1.2; }
+
+  /* ── BarraPestanasSpotlight.tsx ───────────────────────────── */
+  .tabbar { position: absolute; left: 0; right: 0; bottom: 0; height: 62px; background: #0B0D13; z-index: 30;
+    border-top: 1px solid rgba(255,255,255,.09); overflow: hidden;
+    box-shadow: 0 -6px 24px rgba(0,0,0,.65), 0 -1px 0 0 rgba(255,255,255,.08), inset 0 1px 0 0 rgba(255,255,255,.12);
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); padding-bottom: 10px; }
+  .tabbar-inner { position: relative; width: 100%; height: 52px; }
+  .spotlight-wrap { position: absolute; top: 2px; left: 0; height: 46px; width: 78.6px; display: flex; align-items: center; justify-content: center;
+    will-change: transform; pointer-events: none; }
+  .spotlight-grad { width: 88%; height: 100%; border-radius: 22px; background: linear-gradient(180deg, rgba(255,255,255,.14), rgba(255,255,255,.05), transparent); }
+  .ambience-beam { position: absolute; top: 0; left: 0; width: 44px; height: 2px; z-index: 10; will-change: transform; pointer-events: none;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.95), transparent); box-shadow: 0 0 8px rgba(255,255,255,.55); }
+  .tabs-row { position: relative; z-index: 5; display: flex; width: 100%; height: 52px; align-items: center; justify-content: space-between; }
+  .tab { flex: 1; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    background: none; border: 0; padding: 0; cursor: pointer; color: #98A1AF; font-family: inherit; font-size: 9.5px; font-weight: 500;
+    letter-spacing: .2px; line-height: 1.2; transition: color .18s ease; }
+  .tab svg { width: 21px; height: 21px; display: block; }
+  .tab .ico-outline { display: block; }
+  .tab .ico-filled { display: none; }
+  .tab.active { color: #FFFFFF; font-weight: 800; }
+  .tab.active .ico-outline { display: none; }
+  .tab.active .ico-filled { display: block; }
+  @media (hover: hover) { .tab:not(.active):hover { color: #E8EDF4; } }
+
+  /* ── Panel lateral de trabajo (fuera de la app) ───────────── */
+  .side { width: 340px; flex-shrink: 0; display: flex; flex-direction: column; gap: 14px; padding-top: 6px; }
+  .side-title { font-size: 22px; font-weight: 800; letter-spacing: -.5px; margin: 0; }
+  .side-sub { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+  .panel-side { background: rgba(16,18,24,.85); border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 14px; }
+  .panel-side h3 { margin: 0 0 10px; font-size: 11px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase; color: #98A1AF; }
+  .state-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .state-btn { font-family: inherit; font-size: 12.5px; font-weight: 600; color: #C9D1DD; background: rgba(255,255,255,.04);
+    border: 1px solid rgba(255,255,255,.09); border-radius: 10px; padding: 9px 8px; cursor: pointer; text-align: center; transition: all .15s; }
+  .state-btn:hover { background: rgba(255,255,255,.08); }
+  .state-btn.active { background: rgba(92,200,255,.14); border-color: rgba(92,200,255,.55); color: #EAF7FF; box-shadow: 0 0 14px rgba(92,200,255,.14); }
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; font-size: 13px; color: #DCE3EC; }
+  .toggle-row:first-of-type { padding-top: 0; }
+  .switch { position: relative; width: 40px; height: 23px; border-radius: 12px; background: rgba(255,255,255,.12); border: 0; cursor: pointer; transition: background .2s; flex-shrink: 0; }
+  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 17px; height: 17px; border-radius: 50%; background: #fff; transition: transform .2s; }
+  .switch.on { background: #3FF2B0; }
+  .switch.on::after { transform: translateX(17px); }
+  .source-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; font-size: 12px; line-height: 1.45; color: #98A1AF; }
+  .source-list b { color: #DCE3EC; font-weight: 600; }
+
+  /* Pins de anotación (opcionales, ocultos por defecto) */
+  .anno-layer { position: absolute; inset: 0; z-index: 70; pointer-events: none; transition: opacity .2s; }
+  .screen.hide-pins .anno-layer { opacity: 0; visibility: hidden; }
+  .pin { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: #5CC8FF; color: #06131C; font-size: 11px; font-weight: 800;
+    display: grid; place-items: center; pointer-events: auto; cursor: pointer; box-shadow: 0 0 0 2px #040507, 0 4px 12px rgba(0,0,0,.5); font-family: var(--font); border: 0; padding: 0; }
+  .pin:hover, .pin.active { background: #fff; color: #090B0F; }
+  .anno-note { display: none; position: absolute; left: 14px; right: 14px; bottom: 72px; z-index: 80; background: rgba(12,14,20,.97);
+    border: 1px solid rgba(92,200,255,.45); border-radius: 14px; padding: 11px 13px; box-shadow: 0 14px 40px rgba(0,0,0,.7); pointer-events: auto; }
+  .anno-note.show { display: block; }
+  .anno-note h4 { margin: 0 0 4px; font-size: 12.5px; font-weight: 700; color: #5CC8FF; }
+  .anno-note p { margin: 0; font-size: 11.5px; line-height: 1.5; color: #C9D1DD; }
+  .anno-note code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10.5px; color: #FFD166; }
+
+  @media (max-width: 900px) {
+    .board { flex-direction: column; align-items: center; }
+    .side { width: 393px; max-width: 100%; }
+  }
+  @media (max-width: 460px) {
+    body { padding: 10px 4px 30px; }
+    .phone-shell { transform: scale(.85); transform-origin: top center; margin-bottom: -130px; }
+    .side { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-chev-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chev-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.1C.8 8.3 2.7 4.5 6.3 4c2-.3 3.9.7 4.9 2.4l.8 1.4.8-1.4C13.8 4.7 15.7 3.7 17.7 4c3.6.5 5.5 4.3 3.9 7.9C19.5 16.4 12 21 12 21z" fill="currentColor"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M12 7.4V12l3.4 2.1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check-outline" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8.2 12.2l2.7 2.7 5-5.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check-filled" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"/><path d="M7.8 12.3l2.8 2.8 5.4-5.8" fill="none" stroke="#121215" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check-badge" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"/><path d="M7.8 12.3l2.8 2.8 5.4-5.8" fill="none" stroke="#0B0D13" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-ellipse" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.9"/></symbol>
+    <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M17 3l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 21l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6.5 4.5h11a1 1 0 0 1 1 1V20l-6.5-4.2L5.5 20V5.5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.8h5V7M6.5 7l.9 12.2a1.5 1.5 0 0 0 1.5 1.3h6.2a1.5 1.5 0 0 0 1.5-1.3L17.5 7M10 11v5.5M14 11v5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3.5l9 4.7-9 4.7-9-4.7 9-4.7zM3.5 12.2L12 16.7l8.5-4.5M3.5 16.2L12 20.7l8.5-4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3M12 14v4M8.5 20.5h7M9.5 18h5v2.5h-5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.7" fill="none" stroke="currentColor" stroke-width="1.9"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 5.2l11.5 6.8-11.5 6.8V5.2z" fill="currentColor"/></symbol>
+    <symbol id="i-flash" viewBox="0 0 24 24"><path d="M13.2 2.5L4.5 13.6h6.2l-1 7.9 8.8-11.2h-6.2l.9-7.8z" fill="currentColor"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6.5 3.5h7.2L18.5 8v11.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13.5 3.5V8h5M8.5 12.5h7M8.5 16h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-barbell" viewBox="0 0 24 24"><path d="M5.5 8v8M2.7 10v4M18.5 8v8M21.3 10v4M5.5 12h13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-fitness" viewBox="0 0 24 24"><path d="M6.5 8.5v7M3.8 10.2v3.6M17.5 8.5v7M20.2 10.2v3.6M6.5 12h11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-nutrition" viewBox="0 0 24 24"><path d="M12 8.2c3.2-1.8 6.5-1.2 7.6.2.8 4.2-1.2 9.8-7.6 11.6C5.6 18.2 3.6 12.6 4.4 8.4c1.1-1.4 4.4-2 7.6-.2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 8.2c0-2.4.8-4 2.5-5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-stats-o" viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></symbol>
+    <symbol id="i-stats-f" viewBox="0 0 24 24"><rect x="3.5" y="10" width="3.2" height="10.5" rx="1.2" fill="currentColor"/><rect x="10.4" y="3.5" width="3.2" height="17" rx="1.2" fill="currentColor"/><rect x="17.3" y="13" width="3.2" height="7.5" rx="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-barbell-o" viewBox="0 0 24 24"><path d="M5.5 8v8M2.7 10v4M18.5 8v8M21.3 10v4M5.5 12h13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+    <symbol id="i-barbell-f" viewBox="0 0 24 24"><rect x="4.5" y="7.5" width="2.4" height="9" rx="1.1" fill="currentColor"/><rect x="1.8" y="9.8" width="1.9" height="4.4" rx=".9" fill="currentColor"/><rect x="17.1" y="7.5" width="2.4" height="9" rx="1.1" fill="currentColor"/><rect x="20.3" y="9.8" width="1.9" height="4.4" rx=".9" fill="currentColor"/><rect x="6.9" y="11" width="10.2" height="2" rx="1" fill="currentColor"/></symbol>
+    <symbol id="i-calendar-o" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8 3v4M16 3v4M3.5 9.5h17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+    <symbol id="i-calendar-f" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3" fill="currentColor"/><path d="M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M7.5 9.5h9" stroke="#0B0D13" stroke-width="1.6" stroke-linecap="round"/><g fill="#0B0D13"><rect x="7" y="12.5" width="2.2" height="2.2" rx=".6"/><rect x="10.9" y="12.5" width="2.2" height="2.2" rx=".6"/><rect x="14.8" y="12.5" width="2.2" height="2.2" rx=".6"/><rect x="7" y="16" width="2.2" height="2.2" rx=".6"/><rect x="10.9" y="16" width="2.2" height="2.2" rx=".6"/><rect x="14.8" y="16" width="2.2" height="2.2" rx=".6"/></g></symbol>
+    <symbol id="i-doc-o" viewBox="0 0 24 24"><path d="M6.5 3.5h7.2L18.5 8v11.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M13.5 3.5V8h5M8.5 12.5h7M8.5 16h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-doc-f" viewBox="0 0 24 24"><path d="M6.5 3h7.4L18.5 7.6V20a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" fill="currentColor"/><path d="M8.5 12.5h7M8.5 16h7" fill="none" stroke="#0B0D13" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-time-o" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M12 7.4V12l3.4 2.1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-time-f" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"/><path d="M12 7.2V12l3.4 2.1" fill="none" stroke="#0B0D13" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 18"><path d="M2 5.5C7.5.5 16.5.5 22 5.5M4.8 9.1c4-3.6 10.4-3.6 14.4 0M7.8 12.7c2.4-2.1 6-2.1 8.4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="16" r="1.6" fill="currentColor"/></symbol>
+    <symbol id="i-signal" viewBox="0 0 20 16"><rect x="1" y="10" width="3" height="5" rx="1" fill="currentColor"/><rect x="6" y="7" width="3" height="8" rx="1" fill="currentColor"/><rect x="11" y="4" width="3" height="11" rx="1" fill="currentColor"/><rect x="16" y="1" width="3" height="14" rx="1" fill="currentColor"/></symbol>
+    <symbol id="i-battery" viewBox="0 0 30 14"><rect x="1" y="1" width="24" height="12" rx="3.6" fill="none" stroke="currentColor" stroke-width="1.3" opacity=".5"/><rect x="2.8" y="2.8" width="17" height="8.4" rx="2" fill="currentColor"/><path d="M27 5v4c1.2-.3 1.8-1.1 1.8-2S28.2 5.3 27 5z" fill="currentColor" opacity=".5"/></symbol>
+  </defs>
+</svg>
+
+<div class="board">
+  <div class="phone-shell">
+    <div class="screen hide-pins" id="screen">
+      <div class="bg-gradient"></div>
+      <div class="specular-aura"></div>
+
+      <div class="statusbar">
+        <span>3:08</span>
+        <span class="sb-icons">
+          <svg width="17" height="13"><use href="#i-wifi"/></svg>
+          <svg width="17" height="13"><use href="#i-signal"/></svg>
+          <svg width="27" height="13"><use href="#i-battery"/></svg>
+        </span>
+      </div>
+
+      <div class="app">
+        <!-- EncabezadoEditorial.tsx -->
+        <header class="header">
+          <div class="brand-lockup">
+            <div class="logo-metal"><div class="logo-spin"></div><div class="logo-inner"><svg width="9" height="9" style="color:#fff"><use href="#i-heart"/></svg></div></div>
+            <div class="brand-wordmark">
+              <span class="wordmark-text" id="wordmark">RUTINIA</span>
+              <span class="brand-dot"></span>
+            </div>
+          </div>
+          <div class="avatar-wrap">
+            <div class="avatar-mask">A</div>
+            <span class="avatar-status"></span>
+          </div>
+        </header>
+
+        <!-- Saludo editorial -->
+        <div class="greeting">
+          <div class="eyebrow-row">
+            <span class="eyebrow-dot"></span>
+            <span class="eyebrow-text" id="eyebrowText">DÍA SELECCIONADO</span>
+          </div>
+          <h1 class="greeting-title" id="greetingTitle">Viernes, 18 de diciembre</h1>
+        </div>
+
+        <!-- CarruselSemana3D.tsx -->
+        <div class="carousel-wrap">
+          <div class="carousel-outer" id="carouselOuter">
+            <div class="carousel-row">
+              <button class="nav-arrow" id="arrowPrev" aria-label="Semana anterior"><svg width="18" height="18"><use href="#i-chev-left"/></svg></button>
+              <div class="carousel-stage" id="carouselStage"></div>
+              <button class="nav-arrow" id="arrowNext" aria-label="Semana siguiente"><svg width="18" height="18"><use href="#i-chev-right"/></svg></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- PanelBrillo.tsx + TarjetaDiaPrincipal.tsx -->
+        <main class="panel-brillo">
+          <div class="panel-hairline"></div>
+          <div class="panel-scroll" id="panelScroll">
+            <div class="panel-content" id="panelContent">
+              <div id="dayContent">
+                <!-- TarjetaRutinaEnVivo.tsx (variant home) -->
+                <section class="routine-card">
+                  <div class="card-head">
+                    <div class="badge-plan-home">
+                      <span class="plan-dot"></span>
+                      <span class="plan-text" id="planText">ANTERIOR-POSTERIOR</span>
+                    </div>
+                    <div class="head-actions">
+                      <div class="badge-live-home" id="liveBadge">
+                        <span class="live-dot-wrap"><span class="live-halo"></span><span class="live-core"></span></span>
+                        <span class="live-text">EN PROCESO</span>
+                      </div>
+                      <div class="badge-pending-home" id="pendingBadge" hidden>POR INICIAR</div>
+                      <div class="badge-done-home" id="doneBadge" hidden><svg width="11" height="11"><use href="#i-check-badge"/></svg>FINALIZADA</div>
+                      <button class="icon-btn-home" id="trashBtn" aria-label="Descartar rutina"><svg width="13" height="13"><use href="#i-trash"/></svg></button>
+                    </div>
+                  </div>
+
+                  <h2 class="routine-title" id="routineTitle">Anterior A</h2>
+
+                  <!-- En proceso -->
+                  <div class="timer-area" id="liveTimerArea">
+                    <div class="timer-pills-row">
+                      <div class="timer-box-home">
+                        <svg width="14" height="14"><use href="#i-clock"/></svg>
+                        <span class="timer-text-home" id="liveTimer">21:25</span>
+                        <span class="timer-label-home">CRONÓMETRO EN VIVO</span>
+                      </div>
+                      <div class="series-pill-home">
+                        <svg width="14" height="14"><use href="#i-check-outline"/></svg>
+                        <span class="series-text-home" id="liveSeriesText">0/5 series</span>
+                        <span class="series-pct-home" id="livePct" hidden>(0%)</span>
+                      </div>
+                    </div>
+                    <div class="progress-container"><div class="progress-fill" id="liveProgress"></div></div>
+                    <div class="next-row-home">
+                      <svg width="13" height="13"><use href="#i-bookmark"/></svg>
+                      <span class="next-text-home">Siguiente: <b id="nextExercise">Abducción de cadera lateral</b><span id="nextSerie"> (Serie 1)</span></span>
+                    </div>
+                  </div>
+
+                  <!-- Por iniciar -->
+                  <div class="timer-area" id="pendingTimerArea" hidden>
+                    <div class="timer-pills-row">
+                      <div class="series-pill-home series-pill-pending">
+                        <svg width="14" height="14"><use href="#i-layers"/></svg>
+                        <span class="series-text-home">0/5 series</span>
+                        <span class="series-pct-home">(0%)</span>
+                      </div>
+                    </div>
+                    <div class="next-row-home">
+                      <svg width="13" height="13"><use href="#i-bookmark"/></svg>
+                      <span class="next-text-home">Primer ejercicio: <b>Abducción de cadera lateral</b><span> (3 series)</span></span>
+                    </div>
+                  </div>
+
+                  <!-- Completada -->
+                  <div class="timer-area" id="doneTimerArea" hidden>
+                    <div class="timer-pills-row">
+                      <div class="timer-box-home timer-box-done">
+                        <svg width="14" height="14"><use href="#i-trophy"/></svg>
+                        <span class="timer-text-home">42:10</span>
+                        <span class="timer-label-home">TIEMPO DE EJECUCIÓN</span>
+                      </div>
+                      <div class="series-pill-home series-pill-done">
+                        <svg width="14" height="14"><use href="#i-check-outline"/></svg>
+                        <span class="series-text-home">5/5 series</span>
+                        <span class="series-pct-home">(100%)</span>
+                      </div>
+                    </div>
+                    <div class="progress-container"><div class="progress-fill done"></div></div>
+                  </div>
+
+                  <div class="footer-row-home">
+                    <div class="metric-chips-home">
+                      <div class="chip-home ex">
+                        <svg width="11" height="11"><use href="#i-barbell"/></svg>
+                        <span class="chip-text-home">2 ejercicios</span>
+                      </div>
+                      <div class="chip-home series" id="chipSeriesLive">
+                        <svg width="11" height="11"><use href="#i-repeat"/></svg>
+                        <span class="chip-text-home">0/5 series</span>
+                      </div>
+                      <div class="chip-home series" id="chipSeriesPending" hidden>
+                        <svg width="11" height="11"><use href="#i-repeat"/></svg>
+                        <span class="chip-text-home">5 series</span>
+                      </div>
+                    </div>
+                    <button class="action-btn-home" id="actionBtn">
+                      <div class="action-gradient" id="actionGrad">
+                        <span class="action-icon-home" id="actionIcon"><svg width="11" height="11"><use href="#i-play"/></svg></span>
+                        <span class="action-text-home" id="actionText">Reanudar</span>
+                      </div>
+                    </button>
+                  </div>
+                </section>
+
+                <!-- Notas (TarjetaDiaPrincipal) -->
+                <section class="section-notes" id="notesSection">
+                  <div class="section-header-row">
+                    <svg width="14" height="14"><use href="#i-doc"/></svg>
+                    <span class="section-header-text">OBSERVACIONES Y NOTAS</span>
+                  </div>
+                  <div class="notes-list">
+                    <article class="note-card" style="--acc:#B394FF;--acc-bg:rgba(179,148,255,.16);--acc-bd:rgba(179,148,255,.40)">
+                      <div class="note-top">
+                        <span class="note-cat"><svg width="11" height="11"><use href="#i-fitness"/></svg>TÉCNICA</span>
+                        <span class="note-title">Control excéntrico</span>
+                      </div>
+                      <p class="note-body">Baja en 3 segundos controlando la fase negativa y mantén el torso firme sin balanceo.</p>
+                    </article>
+                    <article class="note-card" style="--acc:#3FF2B0;--acc-bg:rgba(63,242,176,.16);--acc-bd:rgba(63,242,176,.40)">
+                      <div class="note-top">
+                        <span class="note-cat"><svg width="11" height="11"><use href="#i-nutrition"/></svg>NUTRICIÓN</span>
+                        <span class="note-title">Pre-entreno ligero</span>
+                      </div>
+                      <p class="note-body">Toma una fruta o bebida isotónica 30 minutos antes de comenzar la sesión.</p>
+                    </article>
+                  </div>
+                </section>
+
+                <!-- Extras (TarjetaDiaPrincipal) -->
+                <section class="section-extras" id="extrasSection">
+                  <div class="section-header-row">
+                    <svg width="14" height="14"><use href="#i-flash"/></svg>
+                    <span class="section-header-text">EJERCICIOS EXTRAS</span>
+                  </div>
+                  <div class="extras-list">
+                    <div class="extra-card">
+                      <div class="extra-left">
+                        <svg width="18" height="18" style="color:#3FF2B0"><use href="#i-check-filled"/></svg>
+                        <span class="extra-name">Elevación de talones</span>
+                      </div>
+                      <span class="extra-badge"><span class="extra-badge-text">3 × 12</span></span>
+                    </div>
+                    <div class="extra-card">
+                      <div class="extra-left">
+                        <svg width="18" height="18" style="color:rgba(255,255,255,.4)"><use href="#i-ellipse"/></svg>
+                        <span class="extra-name">Plancha abdominal</span>
+                      </div>
+                      <span class="extra-badge"><span class="extra-badge-text">3 × 45s</span></span>
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              <div class="empty-container" id="emptyState" hidden>
+                <div class="empty-icon-box"><svg width="26" height="26"><use href="#i-barbell-o"/></svg></div>
+                <h2 class="empty-title">Sin actividades</h2>
+                <p class="empty-sub">No hay rutina ni notas para este día. Actívalo para entrenar o agrega una nota rápida.</p>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        <!-- BotonMetalLiquido.tsx -->
+        <div class="my-dia-wrap">
+          <button class="metal-btn" id="metalBtn" aria-label="Administrar / Gestionar Día">
+            <span class="metal-ring"></span>
+            <span class="metal-body"><span class="metal-title" id="metalTitle">+  Administrar / Gestionar Día</span></span>
+          </button>
+        </div>
+      </div>
+
+      <!-- BarraPestanasSpotlight.tsx -->
+      <nav class="tabbar">
+        <div class="tabbar-inner">
+          <div class="spotlight-wrap" id="spotlight"><div class="spotlight-grad"></div></div>
+          <div class="ambience-beam" id="ambience"></div>
+          <div class="tabs-row" id="tabsRow">
+            <button class="tab" data-tab="0"><svg class="ico-outline"><use href="#i-stats-o"/></svg><svg class="ico-filled"><use href="#i-stats-f"/></svg><span>Progreso</span></button>
+            <button class="tab" data-tab="1"><svg class="ico-outline"><use href="#i-fitness"/></svg><svg class="ico-filled"><use href="#i-barbell-f"/></svg><span>Rutinas</span></button>
+            <button class="tab active" data-tab="2"><svg class="ico-outline"><use href="#i-calendar-o"/></svg><svg class="ico-filled"><use href="#i-calendar-f"/></svg><span>Semana</span></button>
+            <button class="tab" data-tab="3"><svg class="ico-outline"><use href="#i-doc-o"/></svg><svg class="ico-filled"><use href="#i-doc-f"/></svg><span>Notas</span></button>
+            <button class="tab" data-tab="4"><svg class="ico-outline"><use href="#i-time-o"/></svg><svg class="ico-filled"><use href="#i-time-f"/></svg><span>Calendario</span></button>
+          </div>
+        </div>
+      </nav>
+
+      <!-- Anotaciones opcionales -->
+      <div class="anno-layer">
+        <button class="pin" data-anno="0" style="top:56px;left:176px">1</button>
+        <button class="pin" data-anno="1" style="top:100px;right:8px">2</button>
+        <button class="pin" data-anno="2" style="top:164px;right:6px">3</button>
+        <button class="pin" data-anno="3" style="top:276px;right:6px">4</button>
+        <button class="pin" data-anno="4" style="top:452px;right:6px">5</button>
+        <button class="pin" data-anno="5" style="bottom:96px;right:8px">6</button>
+        <button class="pin" data-anno="6" style="bottom:48px;right:8px">7</button>
+        <div class="anno-note" id="annoNote"><h4></h4><p></p></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel de trabajo -->
+  <aside class="side">
+    <div>
+      <h1 class="side-title">Inicio · componentes exactos</h1>
+      <p class="side-sub">Réplica fiel del home real de RutinIA: medidas, colores, sombras, tipografía Outfit y animaciones tomadas directamente de los componentes en <code>src/componentes</code>. Cambia el estado para revisar cada variante.</p>
+    </div>
+
+    <div class="panel-side">
+      <h3>Estado de la tarjeta</h3>
+      <div class="state-btns">
+        <button class="state-btn active" data-state="proceso">En proceso</button>
+        <button class="state-btn" data-state="pendiente">Por iniciar</button>
+        <button class="state-btn" data-state="completada">Completada</button>
+        <button class="state-btn" data-state="vacio">Sin actividades</button>
+      </div>
+    </div>
+
+    <div class="panel-side">
+      <h3>Capas de la demo</h3>
+      <div class="toggle-row"><span>Notas y ejercicios extras</span><button class="switch on" id="toggleExtras" aria-label="Notas y extras"></button></div>
+      <div class="toggle-row"><span>Anotaciones técnicas (pins)</span><button class="switch" id="toggleAnnos" aria-label="Anotaciones"></button></div>
+    </div>
+
+    <div class="panel-side">
+      <h3>Componentes replicados</h3>
+      <ul class="source-list">
+        <li><b>FondoNegroGradiente</b> · gradiente exacto + aura especular top 96 (360×360, blur 44).</li>
+        <li><b>EncabezadoEditorial + RutiniaLogo + Avatar</b> · logo metal cobre/rojo 32, wordmark con gradiente animado yoyo (8 s / scale 3), avatar 32 con punto mint 9.</li>
+        <li><b>CarruselSemana3D</b> · cilindro 7 días, STEP 51.43°, perspective 700, arrastre 40 px/día y spring 140 / 24 / 0.7.</li>
+        <li><b>PanelBrillo + TarjetaDiaPrincipal</b> · <code>box-shadow</code> 0 0 50px rgba(226,239,255,.52) + inset 90px .24, radio 20, padding 14.</li>
+        <li><b>TarjetaRutinaEnVivo</b> (variant home) · tarjeta #14161C radio 18, halo mint 2.4 s, píldoras, barra 3.5 px, chips con wrap y botón blanco.</li>
+        <li><b>BotonMetalLiquido</b> · altura 54, borde líquido 4 px, cuerpo #05070B inset 4, texto 16 bold, press 0.975.</li>
+        <li><b>BarraPestanasSpotlight</b> · barra #0B0D13, spotlight 46×88 % radio 22, beam 44×2, spring 220 / 22 / 0.8.</li>
+        <li><b>Home</b> · gutter 20, header 32 + mb 12, saludo mb 12, carrusel mb 8, panel flex 1, dock pt 8, tab bar 62.</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ══ TextoGradiente.web.tsx — algoritmo exacto yoyo ══ */
+  const wordEl = document.getElementById('wordmark');
+  const GT_COLORS = ['#FFFFFF', '#EDF3FB', '#AAB5C6', '#EAF1FA', '#FFFFFF'];
+  const GT_LOOP = [...GT_COLORS, GT_COLORS[0]];
+  const GT_PERIOD = 100 * 3; // scale 3
+  const GT_SPEED = 8;
+  const gtStart = performance.now();
+  function paintWordmark(now) {
+    const time = (now - gtStart) / 1000;
+    const cycle = time / GT_SPEED;
+    const swing = cycle % 2;
+    const t = swing < 1 ? swing : 2 - swing;
+    const offset = (0.5 - Math.cos(Math.PI * t) / 2) * (GT_PERIOD - 100);
+    const stops = GT_LOOP.map((c, i) => `${c} ${((i / (GT_LOOP.length - 1)) * GT_PERIOD - offset).toFixed(2)}%`).join(', ');
+    wordEl.style.backgroundImage = `repeating-linear-gradient(90deg, ${stops})`;
+    requestAnimationFrame(paintWordmark);
+  }
+  requestAnimationFrame(paintWordmark);
+
+  /* ══ CarruselSemana3D.tsx ══ */
+  const STEP = 360 / 7;
+  const DAY_LABELS = ['DOM', 'LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB'];
+  const baseStart = new Date(2026, 11, 15); // MAR 15 dic 2026
+  const todayDate = new Date(2026, 11, 17); // JUE 17 hoy
+  const markers = { 0: { completo: true }, 1: {}, 2: { ejercicios: true }, 3: { ejercicios: true }, 4: { notas: true }, 5: {}, 6: { ejercicios: true } };
+  let weekOffset = 0;
+  let days = [];
+  let activeIndex = 3; // VIE 18 seleccionado
+  let rotation = -activeIndex * STEP;
+  const faces = [];
+  const stage = document.getElementById('carouselStage');
+  const outer = document.getElementById('carouselOuter');
+  const eyebrowEl = document.getElementById('eyebrowText');
+  const greetingEl = document.getElementById('greetingTitle');
+  let suppressClickUntil = 0;
+
+  function buildDays() {
+    days = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(baseStart);
+      d.setDate(baseStart.getDate() + weekOffset * 7 + i);
+      days.push(d);
+    }
+  }
+  function sameDate(a, b) {
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  }
+  function interp(v, xs, ys) {
+    if (v <= xs[0]) return ys[0];
+    for (let i = 1; i < xs.length; i++) {
+      if (v <= xs[i]) {
+        const t = (v - xs[i - 1]) / (xs[i] - xs[i - 1]);
+        return ys[i - 1] + (ys[i] - ys[i - 1]) * t;
+      }
+    }
+    return ys[ys.length - 1];
+  }
+
+  // Crear 7 caras
+  for (let i = 0; i < 7; i++) {
+    const face = document.createElement('div');
+    face.className = 'day-face';
+    face.innerHTML = `<button class="day-pill" type="button" aria-label="Día">
+      <span class="day-gradient"></span>
+      <span class="day-dow"></span>
+      <span class="day-num"></span>
+      <span class="day-dots"></span>
+    </button>`;
+    const btn = face.querySelector('button');
+    btn.addEventListener('click', () => {
+      if (performance.now() < suppressClickUntil) return;
+      goToIndex(i);
+    });
+    stage.appendChild(face);
+    faces.push(face);
+  }
+
+  function checkSvg(isSelected) {
+    return `<svg class="day-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"/><path d="M7.8 12.3l2.8 2.8 5.4-5.8" fill="none" stroke="${isSelected ? '#EDF2F9' : '#121215'}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+
+  function updateWeekUI() {
+    faces.forEach((face, i) => {
+      const d = days[i];
+      const pill = face.querySelector('.day-pill');
+      const isSel = i === activeIndex;
+      const isToday = sameDate(d, todayDate);
+      pill.classList.toggle('today', isToday && !isSel);
+      pill.classList.toggle('selected', isSel);
+      pill.setAttribute('aria-label', `${DAY_LABELS[d.getDay()]} ${d.getDate()}`);
+      face.querySelector('.day-dow').textContent = DAY_LABELS[d.getDay()];
+      face.querySelector('.day-num').textContent = String(d.getDate());
+      const m = weekOffset === 0 ? (markers[i] || {}) : {};
+      const dots = face.querySelector('.day-dots');
+      if (m.completo) dots.innerHTML = checkSvg(isSel);
+      else if (m.ejercicios && m.notas) dots.innerHTML = '<span class="day-dot info"></span><span class="day-dot champagne"></span>';
+      else if (m.ejercicios) dots.innerHTML = '<span class="day-dot info"></span>';
+      else if (m.notas) dots.innerHTML = '<span class="day-dot champagne"></span>';
+      else dots.innerHTML = '<span class="day-dot"></span>';
+    });
+  }
+
+  function updateHeader() {
+    const d = days[activeIndex];
+    eyebrowEl.textContent = sameDate(d, todayDate) ? 'HOY' : 'DÍA SELECCIONADO';
+    const s = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }).format(d);
+    greetingEl.textContent = s.charAt(0).toUpperCase() + s.slice(1);
+  }
+
+  function renderFaces() {
+    const w = outer.offsetWidth || 353;
+    const maxSpan = Math.min(Math.max(w - 84, 220) * 0.46, 128);
+    faces.forEach((face, i) => {
+      const angle = rotation + i * STEP;
+      const norm = ((((angle % 360) + 540) % 360) - 180);
+      const abs = Math.abs(norm);
+      const sign = norm >= 0 ? 1 : -1;
+      const tx = sign * interp(abs, [0, 51.43, 102.86, 154.29, 180], [0, maxSpan * 0.35, maxSpan * 0.68, maxSpan * 0.96, maxSpan * 1.02]);
+      const scale = interp(abs, [0, 51.43, 102.86, 154.29, 180], [1.08, 0.88, 0.78, 0.70, 0.65]);
+      const opacity = interp(abs, [0, 51.43, 102.86, 154.29, 180], [1, 0.85, 0.68, 0.52, 0.38]);
+      const rotY = sign * Math.min(abs * 0.28, 38);
+      const ty = interp(abs, [0, 51.43], [-2, 0]);
+      face.style.opacity = opacity.toFixed(3);
+      face.style.zIndex = String(Math.round(200 - abs));
+      face.style.transform = `perspective(700px) translateX(${tx.toFixed(2)}px) translateY(${ty.toFixed(2)}px) rotateY(${rotY.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+    });
+  }
+
+  function syncActive() {
+    let idx = Math.round(-rotation / STEP);
+    idx = ((idx % 7) + 7) % 7;
+    if (idx !== activeIndex) {
+      activeIndex = idx;
+      updateWeekUI();
+      updateHeader();
+    }
+  }
+
+  let animId = null;
+  function stopAnim() { if (animId) cancelAnimationFrame(animId); animId = null; }
+  function springTo(target, v0 = 0) {
+    stopAnim();
+    let x = rotation, v = v0, last = performance.now();
+    const k = 140, c = 24, m = 0.7;
+    function step(now) {
+      const dt = Math.min(0.032, Math.max(0.001, (now - last) / 1000));
+      last = now;
+      const a = (-k * (x - target) - c * v) / m;
+      v += a * dt;
+      x += v * dt;
+      rotation = x;
+      renderFaces();
+      syncActive();
+      if (Math.abs(x - target) < 0.04 && Math.abs(v) < 0.04) {
+        rotation = target;
+        renderFaces();
+        syncActive();
+        animId = null;
+        return;
+      }
+      animId = requestAnimationFrame(step);
+    }
+    animId = requestAnimationFrame(step);
+  }
+  function goToIndex(i) {
+    const base = -i * STEP;
+    const diff = ((((base - rotation) % 360) + 540) % 360) - 180;
+    springTo(rotation + diff);
+  }
+
+  // Arrastre 40 px/día
+  let drag = null;
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    stopAnim();
+    drag = { startX: e.clientX, origin: rotation, lastX: e.clientX, lastT: performance.now(), v: 0, moved: false, id: e.pointerId };
+    try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.startX;
+    if (Math.abs(dx) > 3) drag.moved = true;
+    const now = performance.now();
+    const dt = (now - drag.lastT) / 1000;
+    if (dt > 0.001) {
+      const inst = (e.clientX - drag.lastX) / dt;
+      drag.v = drag.v * 0.7 + inst * 0.3;
+      drag.lastX = e.clientX;
+      drag.lastT = now;
+    }
+    rotation = drag.origin + dx * (STEP / 40);
+    renderFaces();
+    syncActive();
+  });
+  function endDrag(e) {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    try { stage.releasePointerCapture(d.id); } catch (_) {}
+    const projected = rotation + (d.v || 0) * (STEP / 40) * 0.28;
+    const snapped = Math.round(projected / STEP) * STEP;
+    const v0 = (d.v || 0) * (STEP / 40);
+    if (d.moved) suppressClickUntil = performance.now() + 140;
+    springTo(snapped, v0);
+  }
+  stage.addEventListener('pointerup', endDrag);
+  stage.addEventListener('pointercancel', endDrag);
+
+  document.getElementById('arrowPrev').addEventListener('click', () => {
+    weekOffset -= 1;
+    buildDays();
+    updateWeekUI();
+    updateHeader();
+  });
+  document.getElementById('arrowNext').addEventListener('click', () => {
+    weekOffset += 1;
+    buildDays();
+    updateWeekUI();
+    updateHeader();
+  });
+  window.addEventListener('resize', renderFaces);
+
+  buildDays();
+  updateWeekUI();
+  updateHeader();
+  renderFaces();
+
+  /* ══ Reloj en vivo de TarjetaRutinaEnVivo ══ */
+  let liveSeconds = 21 * 60 + 25;
+  const liveTimerEl = document.getElementById('liveTimer');
+  function paintTimer() {
+    const m = Math.floor(liveSeconds / 60);
+    const s = liveSeconds % 60;
+    liveTimerEl.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  paintTimer();
+  setInterval(() => { liveSeconds += 1; paintTimer(); }, 1000);
+
+  /* ══ Estados de TarjetaRutinaEnVivo (variant home) ══ */
+  const dayContent = document.getElementById('dayContent');
+  const emptyState = document.getElementById('emptyState');
+  const panelContent = document.getElementById('panelContent');
+  const panelScroll = document.getElementById('panelScroll');
+  const liveBadge = document.getElementById('liveBadge');
+  const pendingBadge = document.getElementById('pendingBadge');
+  const doneBadge = document.getElementById('doneBadge');
+  const trashBtn = document.getElementById('trashBtn');
+  const liveArea = document.getElementById('liveTimerArea');
+  const pendingArea = document.getElementById('pendingTimerArea');
+  const doneArea = document.getElementById('doneTimerArea');
+  const chipLive = document.getElementById('chipSeriesLive');
+  const chipPending = document.getElementById('chipSeriesPending');
+  const actionGrad = document.getElementById('actionGrad');
+  const actionIcon = document.getElementById('actionIcon');
+  const actionText = document.getElementById('actionText');
+  const notesSection = document.getElementById('notesSection');
+  const extrasSection = document.getElementById('extrasSection');
+  let extrasOn = true;
+  let currentState = 'proceso';
+
+  function applyExtrasVisibility() {
+    const hide = !extrasOn || currentState === 'vacio';
+    notesSection.hidden = hide;
+    extrasSection.hidden = hide;
+  }
+  function applyState(state) {
+    currentState = state;
+    document.querySelectorAll('.state-btn').forEach((b) => b.classList.toggle('active', b.dataset.state === state));
+    const isEmpty = state === 'vacio';
+    dayContent.hidden = isEmpty;
+    emptyState.hidden = !isEmpty;
+    panelContent.classList.toggle('empty', isEmpty);
+    if (!isEmpty) {
+      liveBadge.hidden = state !== 'proceso';
+      pendingBadge.hidden = state !== 'pendiente';
+      doneBadge.hidden = state !== 'completada';
+      trashBtn.hidden = state !== 'proceso';
+      liveArea.hidden = state !== 'proceso';
+      pendingArea.hidden = state !== 'pendiente';
+      doneArea.hidden = state !== 'completada';
+      chipLive.hidden = state !== 'proceso';
+      chipPending.hidden = state !== 'pendiente';
+      actionGrad.className = 'action-gradient' + (state === 'pendiente' ? ' pending' : state === 'completada' ? ' done' : '');
+      if (state === 'completada') {
+        actionIcon.innerHTML = '<svg width="11" height="11"><use href="#i-eye"/></svg>';
+        actionText.textContent = 'Ver Resumen';
+      } else {
+        actionIcon.innerHTML = '<svg width="11" height="11"><use href="#i-play"/></svg>';
+        actionText.textContent = state === 'pendiente' ? 'Iniciar' : 'Reanudar';
+      }
+    }
+    applyExtrasVisibility();
+    panelScroll.scrollTop = 0;
+  }
+  document.querySelectorAll('.state-btn').forEach((btn) => {
+    btn.addEventListener('click', () => applyState(btn.dataset.state));
+  });
+  document.getElementById('toggleExtras').addEventListener('click', (e) => {
+    extrasOn = !extrasOn;
+    e.currentTarget.classList.toggle('on', extrasOn);
+    applyExtrasVisibility();
+  });
+  applyState('proceso');
+
+  /* ══ BarraPestanasSpotlight.tsx ══ */
+  const tabs = [...document.querySelectorAll('.tab')];
+  const tabsRow = document.getElementById('tabsRow');
+  const spotlight = document.getElementById('spotlight');
+  const ambience = document.getElementById('ambience');
+  let tabIndex = 2;
+  const tabWidth = () => (tabsRow.clientWidth || 393) / 5;
+  let spotX = tabIndex * tabWidth();
+  let spotTarget = spotX;
+  let spotRaf = null;
+  function paintSpot() {
+    const w = tabWidth();
+    spotlight.style.width = `${w}px`;
+    spotlight.style.transform = `translateX(${spotX}px)`;
+    ambience.style.transform = `translateX(${spotX + (w - 44) / 2}px)`;
+  }
+  function animateSpot() {
+    if (spotRaf) cancelAnimationFrame(spotRaf);
+    let x = spotX, v = 0, last = performance.now();
+    const k = 220, c = 22, m = 0.8;
+    function step(now) {
+      const dt = Math.min(0.032, Math.max(0.001, (now - last) / 1000));
+      last = now;
+      const a = (-k * (x - spotTarget) - c * v) / m;
+      v += a * dt;
+      x += v * dt;
+      spotX = x;
+      paintSpot();
+      if (Math.abs(x - spotTarget) < 0.05 && Math.abs(v) < 0.05) {
+        spotX = spotTarget;
+        paintSpot();
+        spotRaf = null;
+        return;
+      }
+      spotRaf = requestAnimationFrame(step);
+    }
+    spotRaf = requestAnimationFrame(step);
+  }
+  tabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      tabIndex = Number(tab.dataset.tab);
+      tabs.forEach((t) => t.classList.toggle('active', t === tab));
+      spotTarget = tabIndex * tabWidth();
+      animateSpot();
+    });
+  });
+  paintSpot();
+  window.addEventListener('resize', paintSpot);
+
+  /* ══ Anotaciones técnicas (opcionales) ══ */
+  const screen = document.getElementById('screen');
+  const annoNote = document.getElementById('annoNote');
+  const annoData = [
+    ['EncabezadoEditorial · RutiniaLogo · Avatar',
+      'Header 32 px, logo metálico 32 con paleta cobre/rojo <code>REACTICX_METAL_COLORS</code> y corazón 9 px; wordmark Outfit 800 21/24 ls -0.55 con <code>TextoGradiente</code> yoyo (speed 8, scale 3); punto 4 px; avatar 32 con borde .13, inicial 12 px y punto de estado mint 9 px borde #080A0F.'],
+    ['Saludo editorial · FondoNegroGradiente',
+      'Eyebrow dot 4 px con glow, texto 9 px 600 ls 1.3 #98A1AF; título 24/27 700 ls -0.84 #F2F6FC margin-top 7. Fondo: gradiente exacto #07090D→#040507→#05070A→#080A0F + aura especular top 96 de 360×360 blur 44.'],
+    ['CarruselSemana3D',
+      'Outer #121215 radio 22 borde rgba(255,255,255,.08) padding 7 sombra 0 8 11; flechas 32 radio 16; caras 44×58 radio 14. STEP 51.43°, perspective 700 px, maxSpan min(max(w−84,220)·.46,128), escalas 1.08→.65, opacidades 1→.38, arrastre 40 px/día, spring k 140 / c 24 / m .7. Seleccionado gradiente #FFFFFF→#EDF2F9→#C9D4E3; hoy borde #5CC8FF.'], 
+    ['PanelBrillo + TarjetaDiaPrincipal',
+      'Panel #0F0F0F radio 20 borde rgba(255,255,255,.15), box-shadow 0 0 50px rgba(226,239,255,.52) + inset 0 0 90px rgba(226,239,255,.24); hairline superior con degradado blanco .16 inset 14; padding 14; scroll interno padding vertical 4 y gap 10.'], 
+    ['TarjetaRutinaEnVivo · variante home',
+      'Tarjeta #14161C radio 18 padding 12 borde .08 gap 9 sombra 0 8 10 .22. Badge plan info y badge live mint con halo pulsante 2.4 s (scale 1→2.15, opacity .38→.66); timer 14 bold + label 9; píldora series 12.5; barra 3.5 px #5CC8FF→#B394FF→#F2EEFF; chips con wrap; botón blanco radio 9999 con icono 24 #090B0F.'], 
+    ['BotonMetalLiquido',
+      'Altura 54, radio 27, borde shader líquido 4 px (cromo con separación cromática roja/azul), cuerpo interior #05070B inset 4 px radio 23 borde rgba(255,255,255,.08); texto Outfit 700 16 ls -0.2; press scale 0.975.'], 
+    ['BarraPestanasSpotlight',
+      'Fondo #0B0D13 borde superior rgba(255,255,255,.09), sombra superior + inset, blur 16. Altura 52 + 10. Spotlight top 2, alto 46, ancho 88 % radio 22 con degradado vertical .14→.05→transparent; beam 44×2 con glow; spring translateX k 220 / c 22 / m .8; iconos 21 e labels 9.5.']
+  ];
+  function hideAnno() {
+    annoNote.classList.remove('show');
+    document.querySelectorAll('.pin').forEach((p) => p.classList.remove('active'));
+  }
+  document.querySelectorAll('.pin').forEach((pin) => {
+    pin.addEventListener('click', () => {
+      const idx = Number(pin.dataset.anno);
+      const wasActive = pin.classList.contains('active');
+      hideAnno();
+      if (wasActive) return;
+      pin.classList.add('active');
+      annoNote.querySelector('h4').textContent = annoData[idx][0];
+      annoNote.querySelector('p').innerHTML = annoData[idx][1];
+      annoNote.classList.add('show');
+    });
+  });
+  let annosOn = false;
+  const toggleAnnos = document.getElementById('toggleAnnos');
+  toggleAnnos.addEventListener('click', () => {
+    annosOn = !annosOn;
+    toggleAnnos.classList.toggle('on', annosOn);
+    screen.classList.toggle('hide-pins', !annosOn);
+    if (!annosOn) hideAnno();
+  });
+})();
+</script>
+</body>
+</html>
