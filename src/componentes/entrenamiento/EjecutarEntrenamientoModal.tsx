@@ -503,8 +503,12 @@ export default function EjecutarEntrenamientoModal({
               repsParciales: ds.repsParciales || 0,
               esDropset: ds.esDropset || false,
               drops: ds.drops ? ds.drops.map((d) => ({ ...d })) : [],
-              carga: cargasPrevias[ds.setNum - 1]?.carga || undefined,
-              cargaI: cargasPrevias[ds.setNum - 1]?.cargaI || undefined,
+              carga:
+                cargasPrevias[ds.setNum - 1]?.carga ||
+                (ds.placasD ? { tipo: 'placas', placas: Number(ds.placasD) || 0 } : undefined),
+              cargaI:
+                cargasPrevias[ds.setNum - 1]?.cargaI ||
+                (ds.placasI ? { tipo: 'placas', placas: Number(ds.placasI) || 0 } : undefined),
             }));
             map[nLimpio] = {
               fechaFormateada: fechaPrevStr,
@@ -514,6 +518,8 @@ export default function EjecutarEntrenamientoModal({
                   reps: ePrev.repeticiones ? ePrev.repeticiones.toString() : '',
                   rir: '',
                   nota: '',
+                  carga: cargasPrevias[0]?.carga || undefined,
+                  cargaI: cargasPrevias[0]?.cargaI || undefined,
                 },
               ],
             };
@@ -1423,42 +1429,67 @@ export default function EjecutarEntrenamientoModal({
     ejIndex: number,
     sesion: SesionHistorialEjercicio
   ) => {
-    if (!sesion.series.length) return;
+    const seriesOrigen = sesion.series.some((s) => s.estado !== 'no_hecha')
+      ? sesion.series.filter((s) => s.estado !== 'no_hecha')
+      : sesion.series;
+    if (!seriesOrigen.length) return;
     setEjerciciosState((prev) => {
       const next = prev.map((ej, i) => {
         if (i !== ejIndex) return ej;
+        const preferencia = obtenerPreferenciaEjercicio(ej);
+        const nuevasSeries = ej.series.map((serie, serieIdx) => {
+          const historica =
+            seriesOrigen[serieIdx] || seriesOrigen[seriesOrigen.length - 1];
+          if (!historica) return serie;
+          const cargaClonada = historica.carga
+            ? {
+                ...historica.carga,
+                discosPorLado: historica.carga.discosPorLado?.map((d) => ({ ...d })),
+              }
+            : undefined;
+          const cargaIClonada = historica.cargaI
+            ? {
+                ...historica.cargaI,
+                discosPorLado: historica.cargaI.discosPorLado?.map((d) => ({ ...d })),
+              }
+            : undefined;
+          let peso = historica.pesoD > 0 ? String(historica.pesoD) : '';
+          let pesoI = historica.pesoI > 0 ? String(historica.pesoI) : '';
+          if (cargaClonada?.tipo === 'placas' && !peso && preferencia.kgPorPlaca) {
+            peso = recalcularPesoDeCarga(cargaClonada, preferencia, '').peso;
+          }
+          if (cargaIClonada?.tipo === 'placas' && !pesoI && preferencia.kgPorPlaca) {
+            pesoI = recalcularPesoDeCarga(cargaIClonada, preferencia, '').peso;
+          }
+          return {
+            ...serie,
+            carga: cargaClonada,
+            cargaI: cargaIClonada,
+            peso,
+            reps: historica.repsD > 0 ? String(historica.repsD) : '',
+            repsMin: historica.repsMin ?? undefined,
+            repsMax: historica.repsMax ?? undefined,
+            pesoI,
+            repsI: historica.repsI > 0 ? String(historica.repsI) : '',
+            rir: historica.rir !== null ? String(historica.rir) : '',
+            nota: historica.nota || '',
+            repsParciales: historica.repsParciales || 0,
+            tieneParciales: Boolean(historica.repsParciales > 0),
+            esDropset: Boolean(
+              historica.esDropset || historica.drops.length > 0
+            ),
+            drops: historica.drops.map((drop) => ({
+              orden: drop.orden,
+              kg: drop.kg > 0 ? String(drop.kg) : '',
+              reps: drop.reps > 0 ? String(drop.reps) : '',
+              rir: drop.rir !== null ? String(drop.rir) : '',
+            })),
+          };
+        });
         return {
           ...ej,
-          series: ej.series.map((serie, serieIdx) => {
-            const historica =
-              sesion.series[serieIdx] ||
-              sesion.series[sesion.series.length - 1];
-            if (!historica) return serie;
-            return {
-              ...serie,
-              carga: historica.carga || undefined,
-              cargaI: historica.cargaI || undefined,
-              peso: historica.pesoD > 0 ? String(historica.pesoD) : '',
-              reps: historica.repsD > 0 ? String(historica.repsD) : '',
-              repsMin: historica.repsMin ?? undefined,
-              repsMax: historica.repsMax ?? undefined,
-              pesoI: historica.pesoI > 0 ? String(historica.pesoI) : '',
-              repsI: historica.repsI > 0 ? String(historica.repsI) : '',
-              rir: historica.rir !== null ? String(historica.rir) : '',
-              nota: historica.nota || '',
-              repsParciales: historica.repsParciales || 0,
-              tieneParciales: Boolean(historica.repsParciales > 0),
-              esDropset: Boolean(
-                historica.esDropset || historica.drops.length > 0
-              ),
-              drops: historica.drops.map((drop) => ({
-                orden: drop.orden,
-                kg: drop.kg > 0 ? String(drop.kg) : '',
-                reps: drop.reps > 0 ? String(drop.reps) : '',
-                rir: drop.rir !== null ? String(drop.rir) : '',
-              })),
-            };
-          }),
+          modoKg: inferirTipoCargaDesdeSeries(nuevasSeries),
+          series: nuevasSeries,
         };
       });
       guardarDraftAuto(next);
@@ -1938,7 +1969,23 @@ export default function EjecutarEntrenamientoModal({
     const todasCompletadas =
       seriesTrabajadas.length > 0 && seriesTrabajadas.every((s) => s.completado);
     const tieneDatos = ej.series.some(
-      (s) => Boolean(s.peso || s.reps || s.repsMin || s.estado !== 'normal' || s.pesoI || s.repsI || s.rir || s.nota || s.completado || s.tieneParciales || s.esDropset || s.esRestPause)
+      (s) =>
+        Boolean(
+          s.peso ||
+            s.reps ||
+            s.repsMin ||
+            (s.carga?.tipo === 'placas' && (s.carga.placas || 0) > 0) ||
+            (s.cargaI?.tipo === 'placas' && (s.cargaI.placas || 0) > 0) ||
+            s.estado !== 'normal' ||
+            s.pesoI ||
+            s.repsI ||
+            s.rir ||
+            s.nota ||
+            s.completado ||
+            s.tieneParciales ||
+            s.esDropset ||
+            s.esRestPause
+        )
     );
     const resumenSeries = tieneDatos
       ? ej.series
@@ -1949,12 +1996,28 @@ export default function EjecutarEntrenamientoModal({
             }
             const tecnicaTag = s.esRestPause ? '[RP]' : '';
             if (ej.esUnilateral) {
-              const pD = s.peso ? `${s.peso}k` : '';
+              const pD = s.peso
+                ? `${s.peso}k`
+                : s.carga?.tipo === 'placas' && (s.carga.placas || 0) > 0
+                ? `${Math.floor(s.carga.placas || 0)}pl`
+                : '';
               const rD = s.reps ? (s.repsParciales && s.repsParciales > 0 ? `${s.reps}+${s.repsParciales}p` : `${s.reps}r`) : '';
               const strD = [pD, rD].filter(Boolean).join(' ');
               const pesoIVal = s.pesoI !== undefined && s.pesoI !== '' ? s.pesoI : s.peso;
+              const placasIVal =
+                s.cargaI?.tipo === 'placas'
+                  ? s.cargaI.placas || 0
+                  : s.cargaI
+                  ? 0
+                  : s.carga?.tipo === 'placas'
+                  ? s.carga.placas || 0
+                  : 0;
               const repsIVal = s.repsI !== undefined && s.repsI !== '' ? s.repsI : s.reps;
-              const pI = pesoIVal ? `${pesoIVal}k` : '';
+              const pI = pesoIVal
+                ? `${pesoIVal}k`
+                : placasIVal > 0
+                ? `${Math.floor(placasIVal)}pl`
+                : '';
               const rI = repsIVal ? (s.repsParciales && s.repsParciales > 0 ? `${repsIVal}+${s.repsParciales}p` : `${repsIVal}r`) : '';
               const strI = [pI, rI].filter(Boolean).join(' ');
               const rir = s.rir ? `RIR ${s.rir}` : '';
@@ -1965,7 +2028,11 @@ export default function EjecutarEntrenamientoModal({
               const resumenBrazo = `D ${strD} | I ${strI}`.trim();
               return `${idx + 1}ª: ${[estadoTag, tecnicaTag, resumenBrazo, objetivoTag, rir, dropsStr, n, c].filter(Boolean).join(' ')}`;
             } else {
-              const p = s.peso ? `${s.peso}k` : '';
+              const p = s.peso
+                ? `${s.peso}k`
+                : s.carga?.tipo === 'placas' && (s.carga.placas || 0) > 0
+                ? `${Math.floor(s.carga.placas || 0)}pl`
+                : '';
               const r = s.reps ? (s.repsParciales && s.repsParciales > 0 ? `${s.reps}+${s.repsParciales}p` : `${s.reps}r`) : '';
               const rir = s.rir ? `RIR ${s.rir}` : '';
               const n = s.nota ? `[${s.nota}]` : '';

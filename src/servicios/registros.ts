@@ -595,6 +595,7 @@ export async function obtenerHistorialPrevioEjercicio(
           if (estado === 'no_hecha') return [];
           const datosStr = setStr.replace(/^\d+ª:\s*/, '').replace(/✓/g, '').trim();
           const matchK = datosStr.match(/(\d+(?:\.\d+)?)k/);
+          const matchPl = datosStr.match(/(?:^|\s)(\d+)pl(?=\s|$)/i);
           const matchR = datosStr.match(/(\d+)(?:[-–](\d+))?r/);
           const matchObjetivo = setStr.match(/\[OBJ:(\d{1,3})(?:[-–](\d{1,3}))?\]/i);
           const matchRir = datosStr.match(/RIR\s*(\d+)/i);
@@ -629,7 +630,9 @@ export async function obtenerHistorialPrevioEjercicio(
             repsParciales: matchParcial ? parseInt(matchParcial[1], 10) : 0,
             esDropset: drops.length > 0,
             drops,
-            carga: detallesCarga[setIdx]?.carga || undefined,
+            carga:
+              detallesCarga[setIdx]?.carga ||
+              (matchPl ? { tipo: 'placas', placas: parseInt(matchPl[1], 10) } : undefined),
             cargaI: detallesCarga[setIdx]?.cargaI || undefined,
           };
         });
@@ -662,8 +665,10 @@ type DropHistorialEjercicio = {
 export type SerieHistorialEjercicio = {
   setNum: number;
   pesoD: number;
+  placasD: number;
   repsD: number;
   pesoI: number;
+  placasI: number;
   repsI: number;
   rir: number | null;
   nota: string;
@@ -673,6 +678,8 @@ export type SerieHistorialEjercicio = {
   drops: DropHistorialEjercicio[];
   volumenKg: number;
   e1RM: number;
+  volumenPlacas: number;
+  e1RMPlacas: number;
   carga?: CargaSerie | null;
   cargaI?: CargaSerie | null;
   tipo?: 'normal' | 'calentamiento' | 'fallo';
@@ -695,6 +702,11 @@ export type SesionHistorialEjercicio = {
   mejorPeso: number;
   repsMejorPeso: number;
   mejorE1RM: number;
+  mejorPlacas: number;
+  repsMejorPlacas: number;
+  mejorE1RMPlacas: number;
+  volumenPlacas: number;
+  usaPlacas: boolean;
   mejorReps: number;
   totalReps: number;
   volumenKg: number;
@@ -845,14 +857,26 @@ function construirSeriesHistorial(
   if (detalles.length === 0) {
     const peso = numero(fila.peso);
     const reps = numero(fila.repeticiones);
-    if (peso <= 0 && reps <= 0) return [];
+    const carga0 = cargas[0]?.carga || null;
+    const cargaI0 = cargas[0]?.cargaI || null;
+    const placasD0 =
+      carga0?.tipo === 'placas' ? Math.max(0, Math.floor(numero(carga0.placas))) : 0;
+    const placasI0 =
+      esUnilateral && cargaI0?.tipo === 'placas'
+        ? Math.max(0, Math.floor(numero(cargaI0.placas)))
+        : esUnilateral && !cargaI0
+        ? placasD0
+        : 0;
+    if (peso <= 0 && reps <= 0 && placasD0 <= 0 && placasI0 <= 0) return [];
 
     return [
       {
         setNum: 1,
         pesoD: peso,
+        placasD: placasD0,
         repsD: reps,
         pesoI: 0,
+        placasI: placasI0,
         repsI: 0,
         rir: null,
         nota: '',
@@ -862,8 +886,13 @@ function construirSeriesHistorial(
         drops: [],
         volumenKg: peso * reps,
         e1RM: calcularE1RM(peso, reps),
-        carga: cargas[0]?.carga || null,
-        cargaI: cargas[0]?.cargaI || null,
+        volumenPlacas: placasD0 * reps + placasI0 * 0,
+        e1RMPlacas: Math.max(
+          calcularE1RM(placasD0, reps),
+          calcularE1RM(placasI0, 0)
+        ),
+        carga: carga0,
+        cargaI: cargaI0,
       },
     ];
   }
@@ -884,6 +913,30 @@ function construirSeriesHistorial(
 
     const pesoI = esUnilateral ? numero(detalle.pesoI) : 0;
     const repsI = esUnilateral ? numero(detalle.repsI) : 0;
+
+    let carga = cargas[index]?.carga || null;
+    let cargaI = cargas[index]?.cargaI || null;
+    const placasD =
+      carga?.tipo === 'placas'
+        ? Math.max(0, Math.floor(numero(carga.placas)))
+        : detalle.placasD
+        ? Math.max(0, Math.floor(numero(detalle.placasD)))
+        : 0;
+    if (!carga && placasD > 0) {
+      carga = { tipo: 'placas', placas: placasD };
+    }
+    const placasI = esUnilateral
+      ? cargaI?.tipo === 'placas'
+        ? Math.max(0, Math.floor(numero(cargaI.placas)))
+        : detalle.placasI
+        ? Math.max(0, Math.floor(numero(detalle.placasI)))
+        : cargaI
+        ? 0
+        : placasD
+      : 0;
+    if (esUnilateral && !cargaI && placasI > 0 && carga?.tipo === 'placas') {
+      cargaI = { tipo: 'placas', placas: placasI };
+    }
 
     const drops: DropHistorialEjercicio[] = (detalle.drops || []).map(
       (drop, dropIndex) => ({
@@ -910,8 +963,10 @@ function construirSeriesHistorial(
     return {
       setNum: detalle.setNum || index + 1,
       pesoD,
+      placasD,
       repsD,
       pesoI,
+      placasI,
       repsI,
       rir: numeroOpcional(detalle.rir),
       nota: detalle.nota || '',
@@ -924,8 +979,15 @@ function construirSeriesHistorial(
         calcularE1RM(pesoD, repsD),
         calcularE1RM(pesoI, repsI)
       ),
-      carga: cargas[index]?.carga || null,
-      cargaI: cargas[index]?.cargaI || null,
+      volumenPlacas: esNoHecha ? 0 : placasD * repsD + (esUnilateral ? placasI * repsI : 0),
+      e1RMPlacas: esNoHecha
+        ? 0
+        : Math.max(
+            calcularE1RM(placasD, repsD),
+            calcularE1RM(placasI, repsI)
+          ),
+      carga,
+      cargaI,
       tipo,
       estado,
       repsMin,
@@ -964,8 +1026,10 @@ function construirSesionHistorial(
   const tieneDatos = series.some(
     (serie) =>
       serie.pesoD > 0 ||
+      serie.placasD > 0 ||
       serie.repsD > 0 ||
       serie.pesoI > 0 ||
+      serie.placasI > 0 ||
       serie.repsI > 0 ||
       Boolean(serie.nota) ||
       serie.estado === 'fallo' ||
@@ -986,6 +1050,11 @@ function construirSesionHistorial(
   let mejorPeso = 0;
   let repsMejorPeso = 0;
   let mejorE1RM = 0;
+  let mejorPlacas = 0;
+  let repsMejorPlacas = 0;
+  let mejorE1RMPlacas = 0;
+  let volumenPlacas = 0;
+  let usaPlacas = false;
   let mejorReps = 0;
   let totalReps = 0;
   let volumenKg = 0;
@@ -994,6 +1063,16 @@ function construirSesionHistorial(
     if (serie.estado === 'no_hecha') continue;
     volumenKg += serie.volumenKg;
     mejorE1RM = Math.max(mejorE1RM, serie.e1RM);
+    volumenPlacas += serie.volumenPlacas;
+    mejorE1RMPlacas = Math.max(mejorE1RMPlacas, serie.e1RMPlacas);
+    if (
+      serie.carga?.tipo === 'placas' ||
+      serie.cargaI?.tipo === 'placas' ||
+      serie.placasD > 0 ||
+      serie.placasI > 0
+    ) {
+      usaPlacas = true;
+    }
     mejorReps = Math.max(mejorReps, serie.repsD, serie.repsI);
     totalReps +=
       serie.repsD +
@@ -1014,6 +1093,23 @@ function construirSesionHistorial(
       ) {
         mejorPeso = lado.peso;
         repsMejorPeso = lado.reps;
+      }
+    }
+
+    const ladosPlacas = [
+      { placas: serie.placasD, reps: serie.repsD },
+      ...(parsed.esUnilateral
+        ? [{ placas: serie.placasI, reps: serie.repsI }]
+        : []),
+    ];
+
+    for (const lado of ladosPlacas) {
+      if (
+        lado.placas > mejorPlacas ||
+        (lado.placas === mejorPlacas && lado.reps > repsMejorPlacas)
+      ) {
+        mejorPlacas = lado.placas;
+        repsMejorPlacas = lado.reps;
       }
     }
   }
@@ -1037,6 +1133,11 @@ function construirSesionHistorial(
     mejorPeso,
     repsMejorPeso,
     mejorE1RM,
+    mejorPlacas,
+    repsMejorPlacas,
+    mejorE1RMPlacas,
+    volumenPlacas,
+    usaPlacas,
     mejorReps,
     totalReps,
     volumenKg,

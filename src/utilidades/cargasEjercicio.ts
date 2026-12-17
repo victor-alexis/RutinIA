@@ -203,7 +203,10 @@ export function formatearPreviaSerie(serie: {
   if (!serie.peso && !serie.reps && !serie.carga) return undefined;
   const reps = serie.reps || '—';
   if (serie.carga?.tipo === 'placas') {
-    return `${Math.max(0, Math.floor(serie.carga.placas || 0))}pl × ${reps}`;
+    const placas = Math.max(0, Math.floor(serie.carga.placas || 0));
+    if (placas > 0) return `${placas}pl × ${reps}`;
+    if (serie.peso) return `${serie.peso} × ${reps}`;
+    return serie.reps ? `${serie.reps}r` : undefined;
   }
   return `${serie.peso || '—'} × ${reps}`;
 }

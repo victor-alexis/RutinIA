@@ -16,8 +16,10 @@ interface SetDetalleParsed {
   resumen: string;
   completado: boolean;
   pesoD?: string;
+  placasD?: string;
   repsD?: string;
   pesoI?: string;
+  placasI?: string;
   repsI?: string;
   rir?: string;
   nota?: string;
@@ -121,8 +123,10 @@ export function parsearEjercicioInfo(e: {
         .trim();
 
       let pesoD: string | undefined;
+      let placasD: string | undefined;
       let repsD: string | undefined;
       let pesoI: string | undefined;
+      let placasI: string | undefined;
       let repsI: string | undefined;
       let rir: string | undefined;
       let nota: string | undefined;
@@ -170,25 +174,29 @@ export function parsearEjercicioInfo(e: {
 
       if (datosStr.includes('|') || datosStr.includes('D ') || datosStr.includes('I ')) {
         detectadoUnilateralEnSets = true;
-        const matchD = datosStr.match(/D\s*(?:(\d+(?:\.\d+)?)k)?\s*(?:(\d+)(?:[-–](\d+))?r)?/i);
+        const matchD = datosStr.match(/D\s*(?:(\d+(?:\.\d+)?)k)?\s*(?:(\d+)pl)?\s*(?:(\d+)(?:[-–](\d+))?r)?/i);
         if (matchD) {
           if (matchD[1]) pesoD = matchD[1];
-          if (matchD[2]) {
-            repsD = matchD[3] ? `${matchD[2]}-${matchD[3]}` : matchD[2];
-            repsMin = parseInt(matchD[2], 10);
-            repsMax = matchD[3] ? parseInt(matchD[3], 10) : repsMin;
+          if (matchD[2]) placasD = matchD[2];
+          if (matchD[3]) {
+            repsD = matchD[4] ? `${matchD[3]}-${matchD[4]}` : matchD[3];
+            repsMin = parseInt(matchD[3], 10);
+            repsMax = matchD[4] ? parseInt(matchD[4], 10) : repsMin;
           }
         }
 
-        const matchI = datosStr.match(/I\s*(?:(\d+(?:\.\d+)?)k)?\s*(?:(\d+)(?:[-–](\d+))?r)?/i);
+        const matchI = datosStr.match(/I\s*(?:(\d+(?:\.\d+)?)k)?\s*(?:(\d+)pl)?\s*(?:(\d+)(?:[-–](\d+))?r)?/i);
         if (matchI) {
           if (matchI[1]) pesoI = matchI[1];
-          if (matchI[2]) repsI = matchI[3] ? `${matchI[2]}-${matchI[3]}` : matchI[2];
+          if (matchI[2]) placasI = matchI[2];
+          if (matchI[3]) repsI = matchI[4] ? `${matchI[3]}-${matchI[4]}` : matchI[3];
         }
       } else {
         // Bilateral normal
         const matchK = datosStr.match(/^(\d+(?:\.\d+)?)k/);
         if (matchK) pesoD = matchK[1];
+        const matchPl = datosStr.match(/(?:^|\s)(\d+)pl(?=\s|$)/i);
+        if (matchPl) placasD = matchPl[1];
         const matchR = datosStr.match(/(?:^|\s)(?:(\d+)(?:[-–](\d+))?r)/);
         if (matchR) {
           repsD = matchR[2] ? `${matchR[1]}-${matchR[2]}` : matchR[1];
@@ -213,8 +221,10 @@ export function parsearEjercicioInfo(e: {
         resumen: datosStr,
         completado: isComplete,
         pesoD,
+        placasD,
         repsD,
         pesoI,
+        placasI,
         repsI,
         rir,
         nota,
