@@ -69,6 +69,10 @@ interface Props {
   grupoMuscularInicial?: string;
   titulo?: string;
   subtitulo?: string;
+  /** Se renderiza como overlay dentro del Modal padre en lugar de abrir otro Modal nativo. */
+  incrustado?: boolean;
+  /** Permite al Modal padre delegar el botón Atrás en la lógica interna del selector. */
+  atrasRef?: { current: (() => void) | null };
 }
 
 type VistaBiblioteca = 'explorar' | 'favoritos' | 'listas';
@@ -119,6 +123,8 @@ function SelectorBibliotecaContenido({
   grupoMuscularInicial = 'todos',
   titulo = 'Biblioteca de Ejercicios',
   subtitulo = 'Selecciona un movimiento con técnica y animación GIF',
+  incrustado = false,
+  atrasRef,
 }: Props) {
   const { isTablet, contentMaxWidth, barBottomPadding } = useLayout();
 
@@ -662,6 +668,10 @@ function SelectorBibliotecaContenido({
   }, [ejercicioTutorial]);
 
   const manejarAtras = useCallback(() => {
+    if (ejercicioTutorial) {
+      setEjercicioTutorial(null);
+      return;
+    }
     if (crearListaVisible) {
       cerrarCrearLista();
       return;
@@ -690,11 +700,22 @@ function SelectorBibliotecaContenido({
     cerrarTeclado,
     crearListaVisible,
     ejercicioParaLista,
+    ejercicioTutorial,
     filtrosVisible,
     listaAbiertaId,
     tecladoVisible,
     volverAListas,
   ]);
+
+  useEffect(() => {
+    if (!incrustado || !atrasRef) return;
+    atrasRef.current = manejarAtras;
+    return () => {
+      if (atrasRef.current === manejarAtras) {
+        atrasRef.current = null;
+      }
+    };
+  }, [atrasRef, incrustado, manejarAtras]);
 
   if (!visible) return null;
 
@@ -828,14 +849,8 @@ function SelectorBibliotecaContenido({
     );
   };
 
-  return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      transparent
-      onRequestClose={manejarAtras}
-    >
-      <View style={styles.overlay}>
+  const contenido = (
+    <View style={[styles.overlay, incrustado && styles.overlayIncrustado]}>
         <Pressable style={styles.backdrop} onPress={cerrarModal} />
 
         <View
@@ -1803,16 +1818,10 @@ function SelectorBibliotecaContenido({
           ) : null}
         </View>
 
-        {/* Modal de tutorial / técnica paso a paso */}
+        {/* Tutorial / técnica paso a paso */}
         {ejercicioTutorial ? (
-          <Modal
-            visible={Boolean(ejercicioTutorial)}
-            transparent
-            animationType="fade"
-            onRequestClose={() => setEjercicioTutorial(null)}
-          >
-            <View style={styles.tutorialOverlay}>
-              <Pressable
+          <View style={[styles.tutorialOverlay, styles.tutorialIncrustado]}>
+            <Pressable
                 style={styles.tutorialBackdrop}
                 onPress={() => setEjercicioTutorial(null)}
               />
@@ -2006,10 +2015,21 @@ function SelectorBibliotecaContenido({
                   </Text>
                 </Pressable>
               </View>
-            </View>
-          </Modal>
+          </View>
         ) : null}
       </View>
+  );
+
+  if (incrustado) return contenido;
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      onRequestClose={manejarAtras}
+    >
+      {contenido}
     </Modal>
   );
 }

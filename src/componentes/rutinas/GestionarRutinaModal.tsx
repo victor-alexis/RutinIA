@@ -1,5 +1,5 @@
 import { styles } from './GestionarRutinaModal.estilos';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -238,6 +238,7 @@ export default function GestionarRutinaModal({
   // Modal selector de biblioteca de ejercicios
   const [modalBibliotecaVisible, setModalBibliotecaVisible] = useState(false);
   const [indiceEjercicioParaBiblioteca, setIndiceEjercicioParaBiblioteca] = useState<number | null>(null);
+  const selectorAtrasRef = useRef<(() => void) | null>(null);
 
   const abrirBibliotecaParaEjercicio = (idx: number) => {
     setIndiceEjercicioParaBiblioteca(idx);
@@ -595,7 +596,17 @@ export default function GestionarRutinaModal({
       animationType="slide"
       transparent
       statusBarTranslucent
-      onRequestClose={onClose}
+      onRequestClose={() => {
+        if (modalBibliotecaVisible) {
+          if (selectorAtrasRef.current) {
+            selectorAtrasRef.current();
+          } else {
+            setModalBibliotecaVisible(false);
+          }
+          return;
+        }
+        onClose();
+      }}
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -1577,6 +1588,8 @@ export default function GestionarRutinaModal({
 
       <SelectorBibliotecaModal
         visible={modalBibliotecaVisible}
+        incrustado
+        atrasRef={selectorAtrasRef}
         onClose={() => setModalBibliotecaVisible(false)}
         onSeleccionar={handleSeleccionEjercicioBiblioteca}
       />

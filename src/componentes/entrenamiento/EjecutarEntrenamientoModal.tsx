@@ -448,6 +448,7 @@ export default function EjecutarEntrenamientoModal({
   const [serieMenu, setSerieMenu] = useState<{ ejIdx: number; sIdx: number } | null>(null);
   const [ejercicioMenu, setEjercicioMenu] = useState<number | null>(null);
   const [selectorIntercambio, setSelectorIntercambio] = useState<{ ejIdx: number; modo: 'solo_hoy' | 'rutina'; accion?: 'agregar'; posicion?: number } | null>(null);
+  const selectorAtrasRef = useRef<(() => void) | null>(null);
   const [alcanceAgregar, setAlcanceAgregar] = useState<{ modo: 'solo_hoy' | 'rutina'; posicion: 'final' | 'despues' } | null>(null);
   const [reemplazoMenu, setReemplazoMenu] = useState<{ ejIdx: number } | null>(null);
   const [previaEjercicio, setPreviaEjercicio] = useState<{ ejIdx: number; nombre: string } | null>(null);
@@ -2550,7 +2551,22 @@ export default function EjecutarEntrenamientoModal({
     });
   const { volumenTotalKg, ejerciciosResumen } = calcularMetricasResumen();
   return (
-    <Modal visible={visible} animationType="slide" transparent={Platform.OS === 'web' ? true : false} onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent={Platform.OS === 'web' ? true : false}
+      onRequestClose={() => {
+        if (selectorIntercambio) {
+          if (selectorAtrasRef.current) {
+            selectorAtrasRef.current();
+          } else {
+            setSelectorIntercambio(null);
+          }
+          return;
+        }
+        onClose();
+      }}
+    >
       <GestureHandlerRootView style={{ flex: 1 }}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
@@ -3188,6 +3204,8 @@ export default function EjecutarEntrenamientoModal({
       {selectorIntercambio && (
         <SelectorBibliotecaModal
           visible
+          incrustado
+          atrasRef={selectorAtrasRef}
           onClose={() => setSelectorIntercambio(null)}
           titulo={selectorIntercambio.accion === 'agregar' ? 'Añadir ejercicio' : 'Reemplazar ejercicio'}
           subtitulo={

@@ -7,6 +7,15 @@ export const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     backgroundColor: 'rgba(0, 0, 0, 0.72)',
   },
+  overlayIncrustado: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 100,
+    elevation: 100,
+  },
   backdrop: {
     position: 'absolute',
     top: 0,
@@ -823,6 +832,15 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: 18,
+  },
+  tutorialIncrustado: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 120,
+    elevation: 120,
   },
   tutorialBackdrop: {
     position: 'absolute',
