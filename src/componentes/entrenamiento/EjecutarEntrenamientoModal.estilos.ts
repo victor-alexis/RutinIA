@@ -879,6 +879,17 @@ export const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: fuentes.bold,
   },
+  dialogBtnDanger: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: 'rgba(239, 68, 68, 0.9)',
+  },
+  dialogBtnDangerText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontFamily: fuentes.bold,
+  },
 
   /* SNACKBAR */
   snackbarContainer: {

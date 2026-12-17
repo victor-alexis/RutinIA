@@ -698,8 +698,12 @@ export default function TablaSeriesFocus({
             const esObjetivo = primeraIncompleta === sIdx;
             const tieneParciales = Boolean(s.repsParciales && s.repsParciales > 0);
             const repsIDisplay = s.repsI !== undefined && s.repsI !== '' ? s.repsI : s.reps;
-            const detalleCarga = formatearDetalleCarga(s.carga);
-            const detalleCargaI = formatearDetalleCarga(s.cargaI);
+            const esDiscosCarga =
+              s.carga?.tipo === 'discos_barra' || s.carga?.tipo === 'discos_maquina';
+            const esDiscosCargaI =
+              s.cargaI?.tipo === 'discos_barra' || s.cargaI?.tipo === 'discos_maquina';
+            const detalleCarga = esDiscosCarga ? formatearDetalleCarga(s.carga) : '';
+            const detalleCargaI = esDiscosCargaI ? formatearDetalleCarga(s.cargaI) : '';
             const mostrarDetalleCarga = Boolean(detalleCarga || detalleCargaI);
             const objetivoVisible = s.repsMin
               ? `${s.repsMin}${s.repsMax && s.repsMax !== s.repsMin ? `–${s.repsMax}` : ''}`
@@ -775,12 +779,9 @@ export default function TablaSeriesFocus({
                   {/* CARGA PREVIA */}
                   <View style={esUnilateral ? styles.colPreviaUniBox : styles.colPreviaBox}>
                     {s.previa ? (
-                      <>
-                        <Text style={styles.colPreviaText} numberOfLines={1}>
-                          {s.previa}
-                        </Text>
-                        {!esUnilateral && <Text style={styles.colPreviaSub}>—</Text>}
-                      </>
+                      <Text style={styles.colPreviaText} numberOfLines={1}>
+                        {s.previa}
+                      </Text>
                     ) : (
                       <Text style={styles.colPreviaEmpty}>—</Text>
                     )}
@@ -1664,12 +1665,6 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     textAlign: 'center',
     fontVariant: ['tabular-nums'],
-  },
-  colPreviaSub: {
-    color: 'rgba(255, 255, 255, 0.28)',
-    fontFamily: fuentes.medium,
-    fontSize: 8,
-    lineHeight: 10,
   },
   colPreviaEmpty: {
     color: 'rgba(255, 255, 255, 0.32)',

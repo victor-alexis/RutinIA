@@ -1,6 +1,6 @@
 import { styles } from './EjecutarEntrenamientoModal.estilos';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View, KeyboardAvoidingView, Keyboard, Platform } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, TextInput, View, KeyboardAvoidingView, Keyboard, Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
@@ -371,6 +371,16 @@ export default function EjecutarEntrenamientoModal({
     nuevoNombre: string;
     ejercicioAnterior: EjercicioState;
     ejercicioNuevo: EjercicioState;
+  } | null>(null);
+  const [confirmacionEliminarEjercicio, setConfirmacionEliminarEjercicio] = useState<{
+    ejIdx: number;
+    nombre: string;
+    mensaje: string;
+  } | null>(null);
+  const [confirmacionDuplicado, setConfirmacionDuplicado] = useState<{
+    nombre: string;
+    modo: 'solo_hoy' | 'rutina';
+    posicion: number;
   } | null>(null);
   // SNACKBAR CON DESHACER / ACCIÓN (6 SEGUNDOS)
   const [snackbar, setSnackbar] = useState<{ mensaje: string; onDeshacer?: () => void; textoAccion?: string } | null>(null);
@@ -1740,14 +1750,7 @@ export default function EjecutarEntrenamientoModal({
     if (!nombreLimpio || !registro) return;
     const duplicado = ejerciciosState.some((item) => item.nombre.trim().toLowerCase() === nombreLimpio.toLowerCase());
     if (duplicado && !permitirDuplicado) {
-      Alert.alert(
-        'Ejercicio ya presente',
-        `“${nombreLimpio}” ya aparece en esta sesión. ¿Quieres añadirlo como segundo bloque?`,
-        [
-          { text: 'Cancelar', style: 'cancel' },
-          { text: 'Añadir segundo bloque', onPress: () => { void agregarEjercicioASesion(nombreLimpio, modo, posicion, true); } },
-        ]
-      );
+      setConfirmacionDuplicado({ nombre: nombreLimpio, modo, posicion });
       return;
     }
 
@@ -1930,36 +1933,38 @@ export default function EjecutarEntrenamientoModal({
     return partes.join(', ');
   };
   const eliminarEjercicioDeSesion = (ejIdx: number) => {
-    if (ejerciciosState.length === 1) {
-      mostrarMensaje('No permitido', 'El entrenamiento debe tener al menos un ejercicio.');
+    if (ejerciciosState.length <= 1) {
+      mostrarSnackbar('El entrenamiento debe tener al menos un ejercicio.');
       return;
     }
     const ejEliminado = ejerciciosState[ejIdx];
+    if (!ejEliminado) return;
     const tieneSeriesCompletadas = ejEliminado.series.some((serie) => serie.completado);
     if (ejEliminado.origenSesion !== 'solo_hoy' || tieneSeriesCompletadas) {
-      Alert.alert(
-        'Quitar ejercicio de esta sesión',
-        ejEliminado.origenSesion === 'solo_hoy'
-          ? 'Este ejercicio tiene series completadas. ¿Quieres quitarlo de todas formas?'
-          : 'Este ejercicio pertenece a la rutina. Se quitará solo de esta sesión; no se borrarán sesiones pasadas ni futuras.',
-        [
-          { text: 'Cancelar', style: 'cancel' },
-          { text: 'Quitar', style: 'destructive', onPress: () => quitarEjercicioYGuardar(ejIdx) },
-        ]
-      );
+      setConfirmacionEliminarEjercicio({
+        ejIdx,
+        nombre: ejEliminado.nombre,
+        mensaje:
+          ejEliminado.origenSesion === 'solo_hoy'
+            ? 'Este ejercicio tiene series completadas. ¿Quieres quitarlo de todas formas?'
+            : 'Este ejercicio pertenece a la rutina. Se quitará solo de esta sesión; no se borrarán sesiones pasadas ni futuras.',
+      });
       return;
     }
     quitarEjercicioYGuardar(ejIdx);
   };
   const quitarEjercicioYGuardar = (ejIdx: number) => {
     const ejEliminado = ejerciciosState[ejIdx];
-    if (!ejEliminado) return;
-    const indiceAnterior = ejercicioActivoIndex;
-    const nextState = ejerciciosState.filter((_, i) => i !== ejIdx).map((ejercicio, index) => ({ ...ejercicio, ordenSesion: index + 1 }));
+    if (!ejEliminado || ejerciciosState.length <= 1) return;
+    const indiceAnterior = ejercicioActivoIndexRef.current;
+    const nextState = ejerciciosState
+      .filter((_, i) => i !== ejIdx)
+      .map((ejercicio, index) => ({ ...ejercicio, ordenSesion: index + 1 }));
     const siguienteIndice = limitarIndiceEjercicio(
       ejIdx < indiceAnterior ? indiceAnterior - 1 : indiceAnterior,
       nextState.length
     );
+    setFocusTeclado(null);
     setEjerciciosState(nextState);
     fijarIndiceActivo(siguienteIndice, nextState.length);
     guardarDraftAuto(nextState, notasSesion, siguienteIndice);
@@ -3181,7 +3186,9 @@ export default function EjecutarEntrenamientoModal({
                     onPress={() => {
                       const idx = ejercicioMenu;
                       setEjercicioMenu(null);
-                      eliminarEjercicioDeSesion(idx);
+                      setTimeout(() => {
+                        eliminarEjercicioDeSesion(idx);
+                      }, 150);
                     }}
                     style={[styles.sheetOption, styles.sheetOptionDanger]}
                   >
@@ -3440,6 +3447,95 @@ export default function EjecutarEntrenamientoModal({
                 style={styles.dialogBtnPrimary}
               >
                 <Text style={styles.dialogBtnPrimaryText}>Confirmar cambio</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+      {/* MODAL CONFIRMACIÓN: QUITAR EJERCICIO DE ESTA SESIÓN */}
+      <Modal
+        visible={confirmacionEliminarEjercicio !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setConfirmacionEliminarEjercicio(null)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setConfirmacionEliminarEjercicio(null)}>
+          <Pressable style={styles.dialogCard} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.dialogHeader}>
+              <View style={[styles.sheetIconBox, { backgroundColor: 'rgba(239, 68, 68, 0.16)' }]}>
+                <Ionicons name="trash-outline" size={20} color="#EF4444" />
+              </View>
+              <Text style={styles.dialogTitle}>Quitar ejercicio de esta sesión</Text>
+            </View>
+            <Text style={styles.dialogText}>
+              <Text style={{ fontFamily: fuentes.bold, color: colores.texto }}>
+                &quot;{confirmacionEliminarEjercicio?.nombre}&quot;
+              </Text>
+              {'\n'}
+              {confirmacionEliminarEjercicio?.mensaje}
+            </Text>
+            <Text style={styles.dialogSubtext}>
+              Tendrás 6 segundos para deshacer mediante la barra inferior.
+            </Text>
+            <View style={styles.dialogActions}>
+              <Pressable
+                onPress={() => setConfirmacionEliminarEjercicio(null)}
+                style={styles.dialogBtnSecondary}
+              >
+                <Text style={styles.dialogBtnSecondaryText}>Cancelar</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  const pendiente = confirmacionEliminarEjercicio;
+                  setConfirmacionEliminarEjercicio(null);
+                  if (pendiente) {
+                    quitarEjercicioYGuardar(pendiente.ejIdx);
+                  }
+                }}
+                style={styles.dialogBtnDanger}
+              >
+                <Text style={styles.dialogBtnDangerText}>Quitar ejercicio</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+      {/* MODAL CONFIRMACIÓN: AÑADIR EJERCICIO DUPLICADO */}
+      <Modal
+        visible={confirmacionDuplicado !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setConfirmacionDuplicado(null)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setConfirmacionDuplicado(null)}>
+          <Pressable style={styles.dialogCard} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.dialogHeader}>
+              <View style={[styles.sheetIconBox, { backgroundColor: 'rgba(92, 200, 255, 0.15)' }]}>
+                <Ionicons name="add-circle-outline" size={20} color={noir.info} />
+              </View>
+              <Text style={styles.dialogTitle}>Ejercicio ya presente</Text>
+            </View>
+            <Text style={styles.dialogText}>
+              &quot;{confirmacionDuplicado?.nombre}&quot; ya aparece en esta sesión. ¿Quieres añadirlo como segundo bloque?
+            </Text>
+            <View style={styles.dialogActions}>
+              <Pressable
+                onPress={() => setConfirmacionDuplicado(null)}
+                style={styles.dialogBtnSecondary}
+              >
+                <Text style={styles.dialogBtnSecondaryText}>Cancelar</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  const pendiente = confirmacionDuplicado;
+                  setConfirmacionDuplicado(null);
+                  if (pendiente) {
+                    void agregarEjercicioASesion(pendiente.nombre, pendiente.modo, pendiente.posicion, true);
+                  }
+                }}
+                style={styles.dialogBtnPrimary}
+              >
+                <Text style={styles.dialogBtnPrimaryText}>Añadir bloque</Text>
               </Pressable>
             </View>
           </Pressable>

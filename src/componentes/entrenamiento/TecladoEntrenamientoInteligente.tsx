@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -10,7 +10,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { fuentes, noir } from '../../constantes/colores';
 import { vibrarBoton } from '../../utilidades/hapticos';
-import { calcular1RMEstimado, estadoRangoRepeticiones } from '../../utilidades/calculadoraFuerza';
 import { useLayout } from '../../hooks/useLayout';
 import type { CargaSerie, TipoCarga } from '../../tipos';
 import { calcularKgDesdeCarga, formatearComposicionDiscos, PREFERENCIA_CARGA_POR_DEFECTO, type PreferenciaCargaEjercicio } from '../../utilidades/cargasEjercicio';
@@ -51,13 +50,10 @@ export default function TecladoEntrenamientoInteligente({
   valorActual,
   nombreEjercicio,
   serieNumero,
-  pesoPara1RM,
-  repsPara1RM,
   repsMin,
   repsMax,
   modoReps = 'reps',
   onChangeRango,
-  estadoSerie = 'normal',
   valorPrevioSugerido,
   carga,
   tipoCarga: tipoCargaProp = 'kg',
@@ -131,12 +127,6 @@ export default function TecladoEntrenamientoInteligente({
     discosPorLado: cargaDiscos,
   };
   const totalDiscos = calcularKgDesdeCarga(cargaDiscosActual, preferenciaCarga);
-  const totalPlacasKg =
-    preferenciaCarga.kgPorPlaca != null
-      ? Math.round(
-          Math.max(0, parseInt(valorActual, 10) || 0) * preferenciaCarga.kgPorPlaca * 100
-        ) / 100
-      : null;
 
   const agregarDisco = (disco: number) => {
     const lista = cargaDiscos.map((item) => ({ ...item }));
@@ -164,15 +154,6 @@ export default function TecladoEntrenamientoInteligente({
     vibrarBoton(12);
     onChangeCarga?.(nueva, calcularKgDesdeCarga(nueva, preferenciaCarga));
   };
-
-  // 1RM estimado en tiempo real. En placas/discos se calcula con el total en kg.
-  const estimacion1RM = useMemo(() => {
-    const p = esPeso && tipoCarga === 'kg' ? valorActual : pesoPara1RM;
-    const r = modo === 'reps' || modo === 'repsI' ? valorActual : repsPara1RM;
-    if (!p || !r || estadoSerie === 'no_hecha') return null;
-    return calcular1RMEstimado(p, r);
-  }, [valorActual, pesoPara1RM, repsPara1RM, esPeso, tipoCarga, modo, estadoSerie]);
-  const estadoReps = estadoRangoRepeticiones(modo === 'reps' || modo === 'repsI' ? valorActual : '', repsMin, repsMax);
 
   // Cálculo de discos olímpicos
 
@@ -292,60 +273,12 @@ export default function TecladoEntrenamientoInteligente({
     onChangeValor(rir);
   };
 
-  // Etiqueta del modo activo
-  const etiquetaCampo = () => {
-    switch (modo) {
-      case 'peso':
-        return esPlacas
-          ? 'PESO DERECHO (PLACAS)'
-          : esDiscos
-          ? 'DISCOS POR LADO · TOTAL'
-          : esUnilateral
-          ? 'PESO DERECHO (KG)'
-          : 'CARGA / PESO (KG)';
-      case 'pesoI':
-        return esPlacas
-          ? 'PESO IZQUIERDO (PLACAS)'
-          : esDiscos
-          ? 'DISCOS POR LADO · I · TOTAL'
-          : 'PESO IZQUIERDO (KG)';
-      case 'reps':
-        if (esModoRango) {
-          if (campoRangoActivo === 'min') return 'RANGO · MÍNIMO';
-          if (campoRangoActivo === 'max') return 'RANGO · MÁXIMO';
-        }
-        return esUnilateral ? 'REPS DERECHO' : 'REPETICIONES';
-      case 'repsI':
-        if (esModoRango) {
-          if (campoRangoActivo === 'min') return 'RANGO · MÍNIMO';
-          if (campoRangoActivo === 'max') return 'RANGO · MÁXIMO';
-        }
-        return 'REPS IZQUIERDO';
-      case 'rir':
-        return 'REPS EN RESERVA (RIR)';
-      case 'parciales':
-        return 'REPETICIONES PARCIALES (+p)';
-      default:
-        return 'VALOR';
-    }
-  };
-
-  const unidad = esPeso
-    ? tipoCarga === 'placas'
-      ? 'placas'
-      : 'kg'
-    : esRIR
-    ? 'RIR'
-    : esParciales
-    ? '+ reps'
-    : 'reps';
   const mostrarToolbar =
     (esPeso && (tipoCarga === 'kg' || tipoCarga === 'placas')) ||
     modo === 'reps' ||
     modo === 'repsI' ||
     esRIR ||
     esParciales;
-  const unidadPrevia = esPlacas ? ' pl' : esPeso ? ' kg' : esParciales ? 'p' : ' reps';
 
   if (!visible) return null;
 
@@ -394,44 +327,6 @@ export default function TecladoEntrenamientoInteligente({
           >
             <Ionicons name="chevron-down" size={18} color={noir.platinum} />
           </Pressable>
-        </View>
-
-        {/* DISPLAY GRANDE DEL VALOR ACTIVO */}
-        <View style={styles.kbDisplay}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.kbDisplayLabel}>{etiquetaCampo()}</Text>
-            <View style={styles.kbDisplayValueRow}>
-              <Text style={styles.kbDisplayValue} numberOfLines={1}>
-                {valorEditable || '0'}
-              </Text>
-              <Text style={styles.kbDisplayUnit}>{editandoRango ? 'reps' : unidad}</Text>
-            </View>
-            <Text style={styles.kbDisplayHint} numberOfLines={1}>
-              {esModoRango
-                ? `Rango ${rangoMinTexto || '—'}–${rangoMaxTexto || '—'} reps${!rangoValido ? ' · Revisa los valores' : estadoSerie === 'no_hecha' ? ' · NO HECHA' : estadoSerie === 'fallo' ? ' · FALLO' : estadoReps === 'en_rango' ? ' · En rango' : estadoReps === 'bajo' ? ' · Bajo' : estadoReps === 'sobre' ? ' · Sube carga' : ''}`
-                : modo === 'reps' && repsMin && repsMax
-                ? `Objetivo ${repsMin}${repsMin === repsMax ? '' : `–${repsMax}`} reps${estadoSerie === 'no_hecha' ? ' · NO HECHA' : estadoSerie === 'fallo' ? ' · FALLO' : estadoReps === 'en_rango' ? ' · En rango' : estadoReps === 'bajo' ? ' · Bajo' : estadoReps === 'sobre' ? ' · Sube carga' : ''}`
-                : esPlacas
-                ? `Total ${
-                    totalPlacasKg != null ? `${totalPlacasKg} kg` : 'sin equivalencia kg'
-                  }${valorPrevioSugerido ? ` · Previa ${valorPrevioSugerido} pl` : ''}`
-                : esDiscos
-                ? `${tipoCarga === 'discos_barra' ? 'Barra' : 'Base'} ${baseDiscos} kg + ${formatearComposicionDiscos(cargaDiscos)} = ${totalDiscos ?? '—'} kg`
-                : valorPrevioSugerido
-                ? `Previa ${valorPrevioSugerido}${unidadPrevia}`
-                : 'Ajusta el valor con el teclado'}
-            </Text>
-          </View>
-
-          {estimacion1RM !== null && (
-            <View style={styles.kb1RM}>
-              <Ionicons name="flame" size={11} color={noir.champagne} />
-              <View>
-                <Text style={styles.kb1RMLabel}>1RM EST.</Text>
-                <Text style={styles.kb1RMValue}>{estimacion1RM} kg</Text>
-              </View>
-            </View>
-          )}
         </View>
 
         {esModoRango && (
