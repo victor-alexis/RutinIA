@@ -11,7 +11,7 @@ import {
 } from '@expo-google-fonts/outfit';
 import { DMSans_400Regular } from '@expo-google-fonts/dm-sans';
 import { Ionicons } from '@expo/vector-icons';
-import { ActivityIndicator, View, Platform, StatusBar as RNStatusBar } from 'react-native';
+import { View, Platform, StatusBar as RNStatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { colores } from '../constantes/colores';
 import { inicializarCuentas } from '../servicios/cuentas';
@@ -101,7 +101,6 @@ export default function RootLayout() {
     return (
       <View style={{ flex: 1, width: '100%', height: '100%', backgroundColor: colores.fondo, justifyContent: 'center', alignItems: 'center' }}>
         <RutiniaLogo size={84} />
-        <ActivityIndicator size="small" color={colores.primarioHover} style={{ marginTop: 22 }} />
       </View>
     );
   }

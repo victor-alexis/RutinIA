@@ -1,16 +1,20 @@
 import { styles } from './ResumenEntrenamientoModal.estilos';
 import { useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { fuentes, noir } from '../../constantes/colores';
 import FondoPantalla from '../comunes/FondoPantalla';
 import TextoBrillante from '../efectos/TextoBrillante';
 import { BotonMetalLiquido } from '../efectos/BotonMetalLiquido';
+import EjercicioGif from './EjercicioGif';
+import { obtenerGifEjercicio } from '../../servicios/ejerciciosGifs';
+import { parsearEjercicioInfo } from '../../utilidades/ejercicios';
 import { formatearTiempoTexto } from '../../utilidades/temporizador';
 import { useLayout } from '../../hooks/useLayout';
 import type { CargaSerie } from '../../tipos';
 import { formatearDetalleCarga } from '../../utilidades/cargasEjercicio';
+
 export type SerieResumen = {
   peso: string;
   reps: string;
@@ -18,6 +22,7 @@ export type SerieResumen = {
   repsI: string;
   carga?: CargaSerie;
   cargaI?: CargaSerie;
+  completado?: boolean;
   estado?: 'normal' | 'fallo' | 'no_hecha';
   tipo?: 'normal' | 'calentamiento' | 'fallo';
   repsMin?: number;
@@ -25,6 +30,7 @@ export type SerieResumen = {
   rir: string;
   nota: string;
 };
+
 export type EjercicioResumen = {
   id: string;
   nombre: string;
@@ -40,15 +46,18 @@ export type EjercicioResumen = {
   ordenSesion?: number;
   series: SerieResumen[];
 };
+
 export type EjercicioEdicionResumen = {
   id: string;
   notaEjercicio: string;
   series: SerieResumen[];
 };
+
 export type EdicionResumen = {
   notasSesion: string;
   ejercicios: EjercicioEdicionResumen[];
 };
+
 type Props = {
   visible: boolean;
   nombreRutina: string;
@@ -57,10 +66,10 @@ type Props = {
   totalSeriesEnSesion: number;
   totalSeriesCompletadas: number;
   totalSeriesNoHechas: number;
-  volumenTotalKg: number;
+  volumenTotalKg?: number;
   ejerciciosResumen: EjercicioResumen[];
   notasSesion: string;
-  onChangeNotasSesion: (text: string) => void;
+  onChangeNotasSesion?: (text: string) => void;
   guardando: boolean;
   onClose: () => void; // Volver a editar o cerrar
   onConfirmarGuardar: () => void;
@@ -68,6 +77,70 @@ type Props = {
   esSoloLectura?: boolean;
   onGuardarEdiciones?: (edicion: EdicionResumen) => Promise<void> | void;
 };
+
+function formatearResumenSerie(
+  serie: SerieResumen,
+  esUnilateral: boolean
+): { texto: string; tieneContenido: boolean } {
+  if (serie.estado === 'no_hecha') {
+    return { texto: 'No hecha', tieneContenido: true };
+  }
+
+  const carga = serie.carga;
+  let base = '';
+
+  if (esUnilateral) {
+    const ladoD = [serie.peso ? `${serie.peso} kg` : '', serie.reps ? `×${serie.reps}` : '']
+      .filter(Boolean)
+      .join(' ');
+    const pesoI = serie.pesoI || serie.peso;
+    const repsI = serie.repsI || serie.reps;
+    const ladoI = [pesoI ? `${pesoI} kg` : '', repsI ? `×${repsI}` : '']
+      .filter(Boolean)
+      .join(' ');
+    if (ladoD || ladoI) {
+      base = `D ${ladoD || '—'} · I ${ladoI || '—'}`;
+    }
+  } else if (carga?.tipo === 'placas') {
+    const placas = `${carga.placas || 0} pl`;
+    const kg = serie.peso ? ` (${serie.peso} kg)` : '';
+    const reps = serie.reps ? ` × ${serie.reps}` : '';
+    base = `${placas}${kg}${reps}`;
+  } else if (serie.peso && serie.reps) {
+    base = `${serie.peso} kg × ${serie.reps}`;
+  } else if (serie.peso) {
+    base = `${serie.peso} kg`;
+  } else if (serie.reps) {
+    base = `${serie.reps} reps`;
+  } else if (carga) {
+    base = formatearDetalleCarga(carga);
+  }
+
+  const extras: string[] = [];
+  if (!serie.reps && serie.repsMin) {
+    const rango =
+      serie.repsMax && serie.repsMax !== serie.repsMin
+        ? `${serie.repsMin}–${serie.repsMax}`
+        : `${serie.repsMin}`;
+    extras.push(`Obj ${rango}`);
+  }
+  if (serie.rir) {
+    extras.push(`RIR ${serie.rir}`);
+  }
+  if (serie.estado === 'fallo') {
+    extras.push('Fallo');
+  }
+
+  const texto = [base, ...extras].filter(Boolean).join(' · ');
+  const tieneContenido = Boolean(
+    texto || serie.completado || serie.nota || carga || serie.cargaI
+  );
+  return {
+    texto: texto || (serie.completado ? 'Completada' : 'Pendiente'),
+    tieneContenido,
+  };
+}
+
 export default function ResumenEntrenamientoModal({
   visible,
   nombreRutina,
@@ -76,10 +149,8 @@ export default function ResumenEntrenamientoModal({
   totalSeriesEnSesion,
   totalSeriesCompletadas,
   totalSeriesNoHechas,
-  volumenTotalKg,
   ejerciciosResumen,
   notasSesion,
-  onChangeNotasSesion,
   guardando,
   onClose,
   onConfirmarGuardar,
@@ -87,36 +158,35 @@ export default function ResumenEntrenamientoModal({
   esSoloLectura = false,
   onGuardarEdiciones,
 }: Props) {
-  const { topInset, barBottomPadding, leftInset, rightInset, gutter, contentMaxWidth } = useLayout();
+  const {
+    isCompact,
+    topInset,
+    barBottomPadding,
+    leftInset,
+    rightInset,
+    gutter,
+    contentMaxWidth,
+  } = useLayout();
   const [modoEdicion, setModoEdicion] = useState(false);
   const [ejercicioEditando, setEjercicioEditando] = useState<string | null>(null);
-  const [notaDraft, setNotaDraft] = useState(notasSesion);
   const [ejerciciosDraft, setEjerciciosDraft] = useState<EjercicioEdicionResumen[]>([]);
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
+  const [errorEdicion, setErrorEdicion] = useState<string | null>(null);
+  const [confirmarTerminarVisible, setConfirmarTerminarVisible] = useState(false);
+
   const porcentajeProgreso =
     totalSeriesEnSesion > 0
-      ? Math.round((totalSeriesCompletadas / totalSeriesEnSesion) * 100)
+      ? Math.min(100, Math.round((totalSeriesCompletadas / totalSeriesEnSesion) * 100))
       : 0;
   const totalSobrecargas = ejerciciosResumen.filter((e) => e.tieneSobrecarga).length;
   const totalEjerciciosCompletados = ejerciciosResumen.filter(
-    (e) => e.seriesCompletadas >= e.seriesTotal
+    (e) => e.seriesTotal > 0 && e.seriesCompletadas >= e.seriesTotal
   ).length;
-  const handleDescartar = () => {
-    Alert.alert(
-      '¿Descartar Entrenamiento?',
-      'Se borrarán los datos ingresados en esta sesión y no se guardará el registro.',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Sí, descartar',
-          style: 'destructive',
-          onPress: onDescartarSesion,
-        },
-      ]
-    );
-  };
+  const tiempoTexto =
+    segundosTranscurridos > 0 ? formatearTiempoTexto(segundosTranscurridos) : '—';
+
   const iniciarEdicion = () => {
-    setNotaDraft(notasSesion);
+    setErrorEdicion(null);
     setEjerciciosDraft(
       ejerciciosResumen.map((ej) => ({
         id: ej.id,
@@ -127,12 +197,14 @@ export default function ResumenEntrenamientoModal({
     setEjercicioEditando(ejerciciosResumen[0]?.id || null);
     setModoEdicion(true);
   };
+
   const cancelarEdicion = () => {
+    setErrorEdicion(null);
     setModoEdicion(false);
     setEjercicioEditando(null);
-    setNotaDraft(notasSesion);
     setEjerciciosDraft([]);
   };
+
   const handleEditar = () => {
     if (!esSoloLectura) {
       onClose();
@@ -144,6 +216,7 @@ export default function ResumenEntrenamientoModal({
       iniciarEdicion();
     }
   };
+
   const actualizarSerieDraft = (
     ejercicioId: string,
     serieIdx: number,
@@ -163,30 +236,33 @@ export default function ResumenEntrenamientoModal({
       )
     );
   };
+
   const actualizarNotaEjercicioDraft = (ejercicioId: string, valor: string) => {
     setEjerciciosDraft((prev) =>
       prev.map((ej) => (ej.id === ejercicioId ? { ...ej, notaEjercicio: valor } : ej))
     );
   };
+
   const handleGuardarEdicion = async () => {
     if (!onGuardarEdiciones || guardandoEdicion) return;
     try {
+      setErrorEdicion(null);
       setGuardandoEdicion(true);
       await onGuardarEdiciones({
-        notasSesion: notaDraft,
+        notasSesion,
         ejercicios: ejerciciosDraft,
       });
       setModoEdicion(false);
       setEjercicioEditando(null);
     } catch (error: any) {
-      Alert.alert(
-        'No se pudieron guardar los cambios',
-        error?.message || 'Revisa tu conexión e inténtalo de nuevo.'
+      setErrorEdicion(
+        error?.message || 'No se pudieron guardar los cambios. Revisa tu conexión.'
       );
     } finally {
       setGuardandoEdicion(false);
     }
   };
+
   const ejerciciosVista = useMemo(() => {
     if (!modoEdicion) return ejerciciosResumen;
     return ejerciciosResumen.map((ej) => {
@@ -196,21 +272,11 @@ export default function ResumenEntrenamientoModal({
         : ej;
     });
   }, [ejerciciosResumen, ejerciciosDraft, modoEdicion]);
-  const notasPorEjercicio = useMemo(
-    () =>
-      ejerciciosVista
-        .map((ej) => ({
-          id: ej.id,
-          nombre: ej.nombre,
-          nota: ej.notaEjercicio?.trim() || '',
-          seriesNotas: ej.series
-            .map((serie, idx) => ({ idx, nota: serie.nota?.trim() || '' }))
-            .filter((serie) => Boolean(serie.nota)),
-        }))
-        .filter((ej) => Boolean(ej.nota) || ej.seriesNotas.length > 0),
-    [ejerciciosVista]
-  );
+
   if (!visible) return null;
+
+  const dockPaddingBottom = Math.max(barBottomPadding, 12);
+
   return (
     <KeyboardAvoidingView
       style={styles.overlayContainer}
@@ -237,45 +303,55 @@ export default function ResumenEntrenamientoModal({
                 onPress={onClose}
                 style={styles.closeIconButton}
                 hitSlop={8}
+                accessibilityRole="button"
                 accessibilityLabel="Cerrar resumen"
               >
                 <Ionicons name="chevron-down" size={18} color={noir.platinum} />
               </Pressable>
+
               <View style={styles.topCenter}>
                 <Text style={styles.topKicker}>RESUMEN</Text>
                 <Text style={styles.topSubtext} numberOfLines={1}>
                   {fechaTexto}
                 </Text>
               </View>
-              <Pressable
-                onPress={handleEditar}
-                disabled={guardando || guardandoEdicion}
-                style={({ pressed }) => [
-                  styles.editPill,
-                  modoEdicion && styles.editPillActive,
-                  pressed && { opacity: 0.7 },
-                ]}
-                accessibilityLabel={modoEdicion ? 'Cancelar edición' : 'Editar resumen'}
-              >
-                <Ionicons
-                  name={modoEdicion ? 'close' : 'create-outline'}
-                  size={11}
-                  color={modoEdicion ? noir.champagne : noir.info}
-                />
-                <Text style={[styles.editPillText, modoEdicion && styles.editPillTextActive]}>
-                  {modoEdicion ? 'Cancelar' : 'Editar'}
-                </Text>
-              </Pressable>
+
+              {esSoloLectura ? (
+                <Pressable
+                  onPress={handleEditar}
+                  disabled={guardando || guardandoEdicion}
+                  style={({ pressed }) => [
+                    styles.editPill,
+                    modoEdicion && styles.editPillActive,
+                    pressed && { opacity: 0.7 },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={modoEdicion ? 'Cancelar edición' : 'Editar resumen'}
+                >
+                  <Ionicons
+                    name={modoEdicion ? 'close' : 'create-outline'}
+                    size={11}
+                    color={modoEdicion ? noir.champagne : noir.info}
+                  />
+                  <Text style={[styles.editPillText, modoEdicion && styles.editPillTextActive]}>
+                    {modoEdicion ? 'Cancelar' : 'Editar'}
+                  </Text>
+                </Pressable>
+              ) : (
+                <View style={styles.topSpacer} />
+              )}
             </View>
+
             <ScrollView
               contentContainerStyle={[
                 styles.scrollContent,
-                modoEdicion && { paddingBottom: 190 },
+                { paddingBottom: dockPaddingBottom + (esSoloLectura ? 92 : 128) },
+                modoEdicion && styles.scrollContentEditing,
               ]}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
-              {/* Hero de sesión completada */}
+              {/* Primera card concentrada: 1. Trofeo · 2. Tiempo · 3. Series */}
               <LinearGradient
                 colors={['rgba(24, 27, 35, 0.96)', 'rgba(9, 11, 16, 0.98)']}
                 start={{ x: 0, y: 0 }}
@@ -283,31 +359,103 @@ export default function ResumenEntrenamientoModal({
                 style={styles.heroCard}
               >
                 <View style={styles.heroGlow} />
-                <View style={styles.trophyOrb}>
-                  <Ionicons name="trophy" size={24} color={noir.champagne} />
+
+                <View style={styles.heroHeaderRow}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.heroKicker}>
+                      {esSoloLectura ? 'SESIÓN REGISTRADA' : 'ENTRENAMIENTO COMPLETADO'}
+                    </Text>
+                    <View style={styles.heroTitleWrap}>
+                      <TextoBrillante
+                        text={nombreRutina}
+                        color={noir.platinum}
+                        shineColor="#FFFFFF"
+                        speed={2.4}
+                        fontSize={isCompact ? 20 : 22}
+                        fontFamily={fuentes.black}
+                        align="left"
+                        width="100%"
+                        height={30}
+                      />
+                    </View>
+                    <Text style={styles.heroSub} numberOfLines={1}>
+                      {totalEjerciciosCompletados}/{ejerciciosResumen.length} ejercicios completados
+                      {totalSeriesNoHechas > 0 ? ` · ${totalSeriesNoHechas} no hechas` : ''}
+                    </Text>
+                  </View>
+
+                  <View style={styles.heroRightBadges}>
+                    <View style={styles.doneBadge}>
+                      <Ionicons name="checkmark-circle" size={10} color={noir.mint} />
+                      <Text style={styles.doneBadgeText}>
+                        {esSoloLectura ? 'Guardado' : 'Registro listo'}
+                      </Text>
+                    </View>
+                    {totalSobrecargas > 0 && (
+                      <View style={styles.heroPrPill}>
+                        <Ionicons name="trending-up" size={10} color={noir.champagne} />
+                        <Text style={styles.heroPrPillText}>
+                          {totalSobrecargas} {totalSobrecargas === 1 ? 'PR' : 'PRs'}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
                 </View>
-                <Text style={styles.heroKicker}>ENTRENAMIENTO COMPLETADO</Text>
-                <View style={styles.heroTitleWrap}>
-                  <TextoBrillante
-                    text={nombreRutina}
-                    color={noir.platinum}
-                    shineColor="#FFFFFF"
-                    speed={2.4}
-                    fontSize={24}
-                    fontFamily={fuentes.black}
-                    align="left"
-                    width="100%"
-                    height={32}
-                  />
+
+                <View style={styles.heroStatsStrip}>
+                  {/* 1. Trofeo */}
+                  <View style={styles.heroStatCol}>
+                    <View style={styles.heroStatOrbTrophy}>
+                      <Ionicons name="trophy" size={17} color={noir.champagne} />
+                    </View>
+                    <Text
+                      style={styles.heroStatValue}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.75}
+                    >
+                      {porcentajeProgreso}%
+                    </Text>
+                    <Text style={styles.heroStatLabel}>PROGRESO</Text>
+                  </View>
+
+                  <View style={styles.heroStatDivider} />
+
+                  {/* 2. Tiempo */}
+                  <View style={styles.heroStatCol}>
+                    <View style={styles.heroStatIconTime}>
+                      <Ionicons name="time-outline" size={17} color={noir.champagne} />
+                    </View>
+                    <Text
+                      style={styles.heroStatValue}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.72}
+                    >
+                      {tiempoTexto}
+                    </Text>
+                    <Text style={styles.heroStatLabel}>TIEMPO</Text>
+                  </View>
+
+                  <View style={styles.heroStatDivider} />
+
+                  {/* 3. Series */}
+                  <View style={styles.heroStatCol}>
+                    <View style={styles.heroStatIconSeries}>
+                      <Ionicons name="checkmark-done" size={17} color={noir.mint} />
+                    </View>
+                    <Text
+                      style={styles.heroStatValue}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.75}
+                    >
+                      {totalSeriesCompletadas}/{totalSeriesEnSesion}
+                    </Text>
+                    <Text style={styles.heroStatLabel}>SERIES</Text>
+                  </View>
                 </View>
-                <Text style={styles.heroSub} numberOfLines={1}>
-                  {totalSeriesCompletadas} de {totalSeriesEnSesion} series{totalSeriesNoHechas > 0 ? ` · ${totalSeriesNoHechas} no hechas` : ''} ·{' '}
-                  {totalEjerciciosCompletados}/{ejerciciosResumen.length} ejercicios completados
-                </Text>
-                <View style={styles.doneBadge}>
-                  <Ionicons name="checkmark-circle" size={10} color={noir.mint} />
-                  <Text style={styles.doneBadgeText}>Registro listo</Text>
-                </View>
+
                 <View style={styles.heroProgressTrack}>
                   <LinearGradient
                     colors={[noir.mint, noir.info, noir.pearl]}
@@ -316,55 +464,16 @@ export default function ResumenEntrenamientoModal({
                     style={[styles.heroProgressFill, { width: `${porcentajeProgreso}%` }]}
                   />
                 </View>
-                <View style={styles.heroProgressMeta}>
-                  <Text style={styles.heroProgressPct}>{porcentajeProgreso}% completado</Text>
-                  <Text style={styles.heroProgressPr}>
-                    {totalSobrecargas} {totalSobrecargas === 1 ? 'PR' : 'PRs'}
-                  </Text>
-                </View>
               </LinearGradient>
-              {/* Métricas de la sesión */}
-              <View style={styles.metricsGrid}>
-                <View style={styles.metricCard}>
-                  <View style={[styles.metricIcon, styles.metricIconChamp]}>
-                    <Ionicons name="time-outline" size={15} color={noir.champagne} />
-                  </View>
-                  <Text style={styles.metricValue}>
-                    {segundosTranscurridos > 0
-                      ? formatearTiempoTexto(segundosTranscurridos)
-                      : '—'}
-                  </Text>
-                  <Text style={styles.metricLabel}>DURACIÓN</Text>
+
+              {errorEdicion && (
+                <View style={styles.editErrorBanner}>
+                  <Ionicons name="alert-circle-outline" size={15} color="#F7B6C1" />
+                  <Text style={styles.editErrorText}>{errorEdicion}</Text>
                 </View>
-                <View style={styles.metricCard}>
-                  <View style={[styles.metricIcon, styles.metricIconMint]}>
-                    <Ionicons name="checkmark-done" size={15} color={noir.mint} />
-                  </View>
-                  <Text style={styles.metricValue}>
-                    {totalSeriesCompletadas}/{totalSeriesEnSesion}
-                  </Text>
-                  <Text style={styles.metricLabel}>SERIES</Text>
-                </View>
-                <View style={styles.metricCard}>
-                  <View style={[styles.metricIcon, styles.metricIconLav]}>
-                    <Ionicons name="barbell-outline" size={15} color={noir.lavender} />
-                  </View>
-                  <Text style={styles.metricValue} numberOfLines={1}>
-                    {volumenTotalKg > 0 ? `${volumenTotalKg.toLocaleString()} kg` : '0 kg'}
-                  </Text>
-                  <Text style={styles.metricLabel}>VOLUMEN</Text>
-                </View>
-                <View style={styles.metricCard}>
-                  <View style={[styles.metricIcon, styles.metricIconInfo]}>
-                    <Ionicons name="flame-outline" size={15} color={noir.info} />
-                  </View>
-                  <Text style={styles.metricValue}>
-                    {totalSobrecargas}
-                  </Text>
-                  <Text style={styles.metricLabel}>SOBRECARGAS</Text>
-                </View>
-              </View>
-              {/* Desglose por ejercicio */}
+              )}
+
+              {/* Desglose visual de ejercicios */}
               <View style={styles.sectionBox}>
                 <View style={styles.sectionHeader}>
                   <View style={{ flex: 1 }}>
@@ -372,16 +481,32 @@ export default function ResumenEntrenamientoModal({
                     <Text style={styles.sectionTitle}>Ejercicios de la sesión</Text>
                   </View>
                   <View style={styles.sectionCountPill}>
-                    <Text style={styles.sectionCountText}>{ejerciciosResumen.length}</Text>
+                    <Text style={styles.sectionCountText}>
+                      {totalEjerciciosCompletados}/{ejerciciosResumen.length}
+                    </Text>
                   </View>
                 </View>
-                <View style={{ gap: 6 }}>
+
+                <View style={styles.exerciseList}>
                   {ejerciciosVista.map((ej, idx) => {
-                    const completo = ej.seriesCompletadas >= ej.seriesTotal;
+                    const completo = ej.seriesTotal > 0 && ej.seriesCompletadas >= ej.seriesTotal;
+                    const parcial = !completo && ej.seriesCompletadas > 0;
+                    const ejProgreso =
+                      ej.seriesTotal > 0
+                        ? Math.min(100, Math.round((ej.seriesCompletadas / ej.seriesTotal) * 100))
+                        : 0;
+                    const nombreVisible =
+                      parsearEjercicioInfo({ nombre: ej.nombre }).nombreLimpio || ej.nombre;
+                    const gifInfo = obtenerGifEjercicio(nombreVisible);
                     const draft = ejerciciosDraft.find((item) => item.id === ej.id);
                     const abierto = modoEdicion && ejercicioEditando === ej.id;
+                    const seriesFormateadas = ej.series.map((serie) =>
+                      formatearResumenSerie(serie, ej.esUnilateral)
+                    );
+                    const mostrarSeries = seriesFormateadas.some((item) => item.tieneContenido);
+
                     return (
-                      <View key={ej.id} style={{ gap: 6 }}>
+                      <View key={ej.id} style={styles.exerciseCardWrap}>
                         <Pressable
                           onPress={() => {
                             if (!modoEdicion) return;
@@ -389,106 +514,202 @@ export default function ResumenEntrenamientoModal({
                           }}
                           disabled={!modoEdicion}
                           style={({ pressed }) => [
-                            styles.exerciseSummaryRow,
-                            modoEdicion && styles.exerciseSummaryRowEditing,
-                            pressed && modoEdicion && { opacity: 0.82 },
+                            styles.exerciseCard,
+                            completo && styles.exerciseCardDone,
+                            modoEdicion && styles.exerciseCardEditing,
+                            pressed && modoEdicion && { opacity: 0.85 },
                           ]}
                         >
                           <View
                             style={[
-                              styles.exerciseIndexBadge,
-                              completo && styles.exerciseIndexBadgeDone,
+                              styles.exerciseAccentBar,
+                              parcial && styles.exerciseAccentBarPartial,
+                              completo && styles.exerciseAccentBarDone,
                             ]}
-                          >
-                            <Text
+                          />
+
+                          <View style={styles.exerciseTopRow}>
+                            <View
                               style={[
-                                styles.exerciseIndexText,
-                                completo && styles.exerciseIndexTextDone,
+                                styles.exerciseThumbBox,
+                                completo && styles.exerciseThumbBoxDone,
                               ]}
                             >
-                              {String(idx + 1).padStart(2, '0')}
-                            </Text>
-                          </View>
-                          <View style={{ flex: 1, minWidth: 0 }}>
-                            <View style={styles.exerciseNameRow}>
-                              <Text style={styles.exerciseNameText} numberOfLines={1}>
-                                {ej.nombre}
-                              </Text>
-                              {ej.esUnilateral && (
-                                <View style={styles.unilateralBadge}>
-                                  <Text style={styles.unilateralBadgeText}>D/I</Text>
-                                </View>
-                              )}
-                              {ej.tieneSobrecarga && (
-                                <View style={styles.prBadge}>
-                                  <Ionicons name="trending-up" size={8} color={noir.champagne} />
-                                  <Text style={styles.prBadgeText}>PR</Text>
-                                </View>
-                              )}
+                              <EjercicioGif
+                                uri={gifInfo.gifUrl}
+                                style={styles.exerciseThumbImage}
+                                contentFit="contain"
+                                animated={false}
+                                paused
+                              />
+                              <View
+                                style={[
+                                  styles.exerciseIndexCorner,
+                                  completo && styles.exerciseIndexCornerDone,
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.exerciseIndexText,
+                                    completo && styles.exerciseIndexTextDone,
+                                  ]}
+                                >
+                                  {String(idx + 1).padStart(2, '0')}
+                                </Text>
+                              </View>
                             </View>
-                            {(ej.origenSesion === 'solo_hoy' || ej.ordenSesion) && (
-                              <Text style={{ color: noir.muted, fontSize: 9, marginTop: 2 }}>
-                                {`Ejercicio ${ej.ordenSesion ?? idx + 1}`}{ej.origenSesion === 'solo_hoy' ? ' · Añadido hoy' : ''}
+
+                            <View style={styles.exerciseTitleBlock}>
+                              <Text style={styles.exerciseNameText} numberOfLines={2}>
+                                {nombreVisible}
                               </Text>
-                            )}
-                            <View style={styles.exerciseSubRow}>
-                              <Text style={styles.exerciseSubDetail}>
-                                Series{' '}
-                                <Text style={styles.exerciseSubValue}>
-                                  {ej.seriesCompletadas}/{ej.seriesTotal}
-                                </Text>
-                              </Text>
-                              {ej.seriesNoHechas > 0 && (
-                                <Text style={[styles.exerciseSubDetail, { color: noir.muted }]}>
-                                  {ej.seriesNoHechas} no hechas
-                                </Text>
-                              )}
-                              {ej.pesoMaximo > 0 && (
-                                <Text style={styles.exerciseSubDetail}>
-                                  Máx{' '}
-                                  <Text style={styles.exerciseSubValueAccent}>
-                                    {ej.pesoMaximo} kg × {ej.repsMaximas}
+
+                              <View style={styles.exerciseBadgesRow}>
+                                {ej.pesoMaximo > 0 && (
+                                  <View style={styles.maxChip}>
+                                    <Ionicons name="barbell-outline" size={9} color={noir.champagne} />
+                                    <Text style={styles.maxChipText}>
+                                      Máx {ej.pesoMaximo} kg × {ej.repsMaximas}
+                                    </Text>
+                                  </View>
+                                )}
+                                {ej.esUnilateral && (
+                                  <View style={styles.unilateralBadge}>
+                                    <Text style={styles.unilateralBadgeText}>D/I</Text>
+                                  </View>
+                                )}
+                                {ej.tieneSobrecarga && (
+                                  <View style={styles.prBadge}>
+                                    <Ionicons name="trending-up" size={8} color={noir.champagne} />
+                                    <Text style={styles.prBadgeText}>PR</Text>
+                                  </View>
+                                )}
+                                {ej.origenSesion === 'solo_hoy' && (
+                                  <View style={styles.todayBadge}>
+                                    <Text style={styles.todayBadgeText}>Hoy</Text>
+                                  </View>
+                                )}
+                                {ej.seriesNoHechas > 0 && (
+                                  <Text style={styles.exerciseMetaMuted}>
+                                    {ej.seriesNoHechas} no hechas
                                   </Text>
-                                </Text>
-                              )}
+                                )}
+                              </View>
                             </View>
-                            {ej.series.some((serie) => serie.carga || serie.cargaI || serie.estado === 'fallo' || serie.estado === 'no_hecha' || serie.repsMin) && (
-                              <Text style={{ color: noir.muted, fontSize: 10, marginTop: 3 }} numberOfLines={2}>
-                                {ej.series.filter((serie) => serie.carga || serie.cargaI || serie.estado === 'fallo' || serie.estado === 'no_hecha' || serie.repsMin).map((serie, serieIdx) => {
-                                  const carga = serie.carga;
-                                  const total = carga?.tipo === 'placas'
-                                    ? `${carga.placas || 0} placas${serie.peso ? ` · ${serie.peso} kg` : ''}`
-                                    : serie.peso
-                                    ? `${serie.peso} kg`
-                                    : '—';
-                                  const estado = serie.estado === 'no_hecha' ? ' · NO HECHA' : serie.estado === 'fallo' ? ' · 🔥 FALLO' : '';
-                                  const objetivo = serie.repsMin ? ` · Objetivo ${serie.repsMin}${serie.repsMax && serie.repsMax !== serie.repsMin ? `–${serie.repsMax}` : ''} reps` : '';
-                                  return `S${serieIdx + 1}: ${total}${carga && carga.tipo !== 'placas' ? ` · ${formatearDetalleCarga(carga)}` : ''}${objetivo}${estado}`;
-                                }).join('  ·  ')}
-                              </Text>
-                            )}
-                          </View>
-                          <View style={styles.exerciseCheck}>
+
                             {modoEdicion ? (
                               <Ionicons
                                 name={abierto ? 'chevron-up' : 'chevron-down'}
-                                size={14}
+                                size={16}
                                 color={noir.info}
                               />
                             ) : (
-                              <Ionicons
-                                name={completo ? 'checkmark-circle' : 'ellipse-outline'}
-                                size={18}
-                                color={completo ? noir.mint : noir.muted2}
-                              />
+                              <View
+                                style={[
+                                  styles.exerciseStatusPill,
+                                  parcial && styles.exerciseStatusPillPartial,
+                                  completo && styles.exerciseStatusPillDone,
+                                ]}
+                              >
+                                <Ionicons
+                                  name={completo ? 'checkmark-circle' : 'ellipse-outline'}
+                                  size={12}
+                                  color={
+                                    completo
+                                      ? noir.mint
+                                      : parcial
+                                      ? noir.info
+                                      : noir.muted2
+                                  }
+                                />
+                                <Text
+                                  style={[
+                                    styles.exerciseStatusText,
+                                    parcial && styles.exerciseStatusTextPartial,
+                                    completo && styles.exerciseStatusTextDone,
+                                  ]}
+                                >
+                                  {ej.seriesCompletadas}/{ej.seriesTotal}
+                                </Text>
+                              </View>
                             )}
                           </View>
+
+                          <View style={styles.exerciseProgressTrack}>
+                            <View
+                              style={[
+                                styles.exerciseProgressFill,
+                                completo && styles.exerciseProgressFillDone,
+                                { width: `${ejProgreso}%` },
+                              ]}
+                            />
+                          </View>
+
+                          {mostrarSeries ? (
+                            <View style={styles.setsChipsWrap}>
+                              {ej.series.map((serie, sIdx) => {
+                                const info = seriesFormateadas[sIdx];
+                                const esNoHecha = serie.estado === 'no_hecha';
+                                const esFallo = serie.estado === 'fallo';
+                                const estaCompletada =
+                                  Boolean(serie.completado) && !esNoHecha;
+                                return (
+                                  <View
+                                    key={`${ej.id}-chip-${sIdx}`}
+                                    style={[
+                                      styles.setChip,
+                                      estaCompletada && styles.setChipDone,
+                                      esFallo && styles.setChipFallo,
+                                      esNoHecha && styles.setChipNoHecha,
+                                    ]}
+                                  >
+                                    <Text
+                                      style={[
+                                        styles.setChipIndex,
+                                        estaCompletada && styles.setChipIndexDone,
+                                        esFallo && styles.setChipIndexFallo,
+                                      ]}
+                                    >
+                                      S{sIdx + 1}
+                                    </Text>
+                                    <Text
+                                      style={[
+                                        styles.setChipText,
+                                        estaCompletada && styles.setChipTextDone,
+                                        esNoHecha && styles.setChipTextNoHecha,
+                                      ]}
+                                    >
+                                      {info.texto}
+                                    </Text>
+                                  </View>
+                                );
+                              })}
+                            </View>
+                          ) : (
+                            <Text style={styles.exerciseEmptySetsText}>
+                              Sin series registradas aún
+                            </Text>
+                          )}
+
+                          {Boolean(ej.notaEjercicio?.trim()) && (
+                            <View style={styles.exerciseInlineNote}>
+                              <Ionicons
+                                name="document-text-outline"
+                                size={11}
+                                color={noir.lavender}
+                              />
+                              <Text style={styles.exerciseInlineNoteText} numberOfLines={2}>
+                                {ej.notaEjercicio.trim()}
+                              </Text>
+                            </View>
+                          )}
                         </Pressable>
+
                         {abierto && draft && (
                           <View style={styles.editBox}>
                             <View style={styles.editBoxHeader}>
                               <Ionicons name="create-outline" size={11} color={noir.info} />
-                              <Text style={styles.editBoxTitle}>EDITAR {ej.nombre.toUpperCase()}</Text>
+                              <Text style={styles.editBoxTitle}>EDITAR {nombreVisible.toUpperCase()}</Text>
                             </View>
                             <TextInput
                               placeholder="Nota de este ejercicio (máquina, altura, sensaciones...)"
@@ -501,7 +722,12 @@ export default function ResumenEntrenamientoModal({
                             />
                             {draft.series.map((serie, sIdx) => (
                               <View key={`${ej.id}-serie-${sIdx}`} style={styles.editSerieBlock}>
-                                {(serie.carga || serie.cargaI) && <Text style={styles.editSerieHint}>{formatearDetalleCarga(serie.carga)}{serie.cargaI ? ` · I: ${formatearDetalleCarga(serie.cargaI)}` : ''}</Text>}
+                                {(serie.carga || serie.cargaI) && (
+                                  <Text style={styles.editSerieHint}>
+                                    {formatearDetalleCarga(serie.carga)}
+                                    {serie.cargaI ? ` · I: ${formatearDetalleCarga(serie.cargaI)}` : ''}
+                                  </Text>
+                                )}
                                 <View style={styles.editSerieHeader}>
                                   <View style={styles.editSerieBadge}>
                                     <Text style={styles.editSerieBadgeText}>S{sIdx + 1}</Text>
@@ -629,187 +855,166 @@ export default function ResumenEntrenamientoModal({
                   })}
                 </View>
               </View>
-              {/* Insight de progreso */}
-              <View style={styles.insightRow}>
-                <View style={styles.insightIcon}>
-                  <Ionicons
-                    name={totalSobrecargas > 0 ? 'sparkles' : 'leaf-outline'}
-                    size={14}
-                    color={totalSobrecargas > 0 ? noir.champagne : noir.mint}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.insightTitle}>
-                    {totalSobrecargas > 0
-                      ? `+${totalSobrecargas} ${totalSobrecargas === 1 ? 'récord personal' : 'récords personales'}`
-                      : 'Sesión registrada'}
-                  </Text>
-                  <Text style={styles.insightSub}>
-                    {totalSobrecargas > 0
-                      ? 'Frente a tu última sesión. Sigue así.'
-                      : 'Una base más para la próxima sobrecarga.'}
-                  </Text>
-                </View>
-              </View>
-              {/* Notas finales */}
-              <View style={styles.notesCard}>
-                <View style={styles.notesHeader}>
-                  <View style={styles.notesIcon}>
-                    <Ionicons name="chatbubble-ellipses-outline" size={13} color={noir.info} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.notesKicker}>SENSACIONES</Text>
-                    <Text style={styles.notesTitle}>Notas de la sesión</Text>
-                  </View>
-                  <View style={styles.notesSmart}>
-                    <Ionicons name="sparkles" size={8} color={noir.champagne} />
-                    <Text style={styles.notesSmartText}>Smart</Text>
-                  </View>
-                </View>
-                <TextInput
-                  placeholder={
-                    esSoloLectura && !modoEdicion
-                      ? 'Sin notas registradas en esta sesión'
-                      : 'Añade sensaciones finales, nivel de energía o apuntes de esta sesión...'
-                  }
-                  placeholderTextColor="rgba(255, 255, 255, 0.26)"
-                  multiline
-                  numberOfLines={3}
-                  value={modoEdicion ? notaDraft : notasSesion}
-                  onChangeText={(texto) => {
-                    if (modoEdicion) {
-                      setNotaDraft(texto);
-                    } else {
-                      onChangeNotasSesion(texto);
-                    }
-                  }}
-                  editable={!esSoloLectura || modoEdicion}
-                  inputMode="text"
-                  keyboardType="default"
-                  autoCapitalize="sentences"
-                  autoCorrect={true}
-                  textAlignVertical="top"
-                  style={styles.notesInput}
-                />
-                {notasPorEjercicio.length > 0 ? (
-                  <View style={styles.exerciseNotesBox}>
-                    <View style={styles.exerciseNotesHeader}>
-                      <Ionicons name="barbell-outline" size={11} color={noir.lavender} />
-                      <Text style={styles.exerciseNotesTitle}>NOTAS POR EJERCICIO</Text>
-                    </View>
-                    {notasPorEjercicio.map((ej) => (
-                      <View key={`nota-ejercicio-${ej.id}`} style={styles.exerciseNoteItem}>
-                        <Text style={styles.exerciseNoteName}>{ej.nombre}</Text>
-                        {ej.nota ? (
-                          <Text style={styles.exerciseNoteBody}>{ej.nota}</Text>
-                        ) : null}
-                        {ej.seriesNotas.map((serie) => (
-                          <View key={`nota-serie-${ej.id}-${serie.idx}`} style={styles.exerciseNoteSerieRow}>
-                            <View style={styles.exerciseNoteSerieTag}>
-                              <Text style={styles.exerciseNoteSerieTagText}>S{serie.idx + 1}</Text>
-                            </View>
-                            <Text style={styles.exerciseNoteBody}>{serie.nota}</Text>
-                          </View>
-                        ))}
-                      </View>
-                    ))}
-                  </View>
-                ) : (
-                  <Text style={styles.exerciseNotesEmpty}>
-                    {modoEdicion
-                      ? 'Abre un ejercicio del desglose para añadir su nota.'
-                      : 'Sin notas de ejercicio. Usa Editar para añadir una.'}
-                  </Text>
-                )}
-              </View>
-              {/* Acciones secundarias: Solo activas si la sesión no ha finalizado */}
-              {!esSoloLectura && (
-                <View style={styles.secondaryActions}>
-                  <Pressable
-                    onPress={onClose}
-                    style={({ pressed }) => [
-                      styles.secondaryButton,
-                      pressed && { opacity: 0.7 },
-                    ]}
-                  >
-                    <Ionicons name="create-outline" size={14} color={noir.platinum} />
-                    <Text style={styles.secondaryButtonText}>Seguir editando</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={handleDescartar}
-                    style={({ pressed }) => [
-                      styles.dangerButton,
-                      pressed && { opacity: 0.7 },
-                    ]}
-                  >
-                    <Ionicons name="trash-outline" size={14} color="#F08A9B" />
-                    <Text style={styles.dangerButtonText}>Descartar</Text>
-                  </Pressable>
-                </View>
-              )}
             </ScrollView>
           </View>
-          {/* Dock fijo: única acción LiquidMetal */}
+
+          {/* Dock inferior siempre visible */}
           <View
             style={[
               styles.dock,
               {
-                paddingBottom: Math.max(barBottomPadding, 12),
-                paddingHorizontal: Math.max(gutter, leftInset, rightInset),
+                paddingBottom: dockPaddingBottom,
               },
             ]}
           >
-            <View style={styles.dockNote}>
-              <View style={styles.dockDot} />
-              <Text style={styles.dockNoteText}>
-                {esSoloLectura
-                  ? modoEdicion
-                    ? 'Solo se actualizan series y notas · el tiempo no cambia'
-                    : 'Entrenamiento finalizado y guardado'
-                  : guardando
-                  ? 'Guardando tu progreso…'
-                  : 'Todo listo para guardar'}
-              </Text>
+            <View
+              style={[
+                styles.dockInner,
+                {
+                  maxWidth: contentMaxWidth,
+                  paddingLeft: Math.max(gutter, leftInset),
+                  paddingRight: Math.max(gutter, rightInset),
+                },
+              ]}
+            >
+              <BotonMetalLiquido
+                titulo={
+                  esSoloLectura
+                    ? modoEdicion
+                      ? guardandoEdicion
+                        ? 'Guardando cambios…'
+                        : 'Guardar cambios'
+                      : 'Cerrar resumen'
+                    : guardando
+                    ? 'Guardando entrenamiento…'
+                    : 'Guardar entrenamiento'
+                }
+                icon={
+                  <Ionicons
+                    name={
+                      esSoloLectura
+                        ? modoEdicion
+                          ? 'save-outline'
+                          : 'checkmark-done'
+                        : 'cloud-upload-outline'
+                    }
+                    size={16}
+                    color={noir.mint}
+                  />
+                }
+                onPress={
+                  esSoloLectura
+                    ? modoEdicion
+                      ? handleGuardarEdicion
+                      : onClose
+                    : onConfirmarGuardar
+                }
+                disabled={guardando || guardandoEdicion}
+                tamano="normal"
+                height={48}
+                activo={visible && !guardando && !guardandoEdicion}
+                style={{ alignSelf: 'stretch' }}
+              />
+
+              {!esSoloLectura && (
+                <View style={styles.dockSecondaryRow}>
+                  <Pressable
+                    onPress={onClose}
+                    disabled={guardando}
+                    style={({ pressed }) => [
+                      styles.dockSecondaryButton,
+                      pressed && !guardando && { opacity: 0.72 },
+                      guardando && { opacity: 0.5 },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Seguir editando"
+                  >
+                    <Ionicons name="create-outline" size={14} color={noir.platinum} />
+                    <Text
+                      style={styles.dockSecondaryButtonText}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.82}
+                    >
+                      Seguir editando
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => setConfirmarTerminarVisible(true)}
+                    disabled={guardando}
+                    style={({ pressed }) => [
+                      styles.dockDangerButton,
+                      pressed && !guardando && { opacity: 0.72 },
+                      guardando && { opacity: 0.5 },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Terminar entrenamiento"
+                  >
+                    <Ionicons name="exit-outline" size={14} color="#F5A3B1" />
+                    <Text
+                      style={styles.dockDangerButtonText}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.82}
+                    >
+                      Terminar entrenamiento
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
             </View>
-            <BotonMetalLiquido
-              titulo={
-                esSoloLectura
-                  ? modoEdicion
-                    ? guardandoEdicion
-                      ? 'Guardando cambios…'
-                      : 'Guardar cambios'
-                    : 'Cerrar resumen'
-                  : guardando
-                  ? 'Guardando entrenamiento…'
-                  : 'Guardar entrenamiento'
-              }
-              icon={
-                <Ionicons
-                  name={
-                    esSoloLectura
-                      ? modoEdicion
-                        ? 'save-outline'
-                        : 'checkmark-done'
-                      : 'cloud-upload-outline'
-                  }
-                  size={16}
-                  color={noir.mint}
-                />
-              }
-              onPress={
-                esSoloLectura
-                  ? modoEdicion
-                    ? handleGuardarEdicion
-                    : onClose
-                  : onConfirmarGuardar
-              }
-              disabled={guardando || guardandoEdicion}
-              tamano="lg"
-              height={56}
-              activo={visible && !guardando && !guardandoEdicion}
-              style={{ alignSelf: 'stretch' }}
-            />
           </View>
+
+          {/* Confirmación interna compatible con Web y Móvil */}
+          {confirmarTerminarVisible && (
+            <Pressable
+              style={styles.confirmBackdrop}
+              onPress={() => setConfirmarTerminarVisible(false)}
+            >
+              <Pressable
+                style={styles.confirmCard}
+                onPress={(event) => event.stopPropagation()}
+              >
+                <View style={styles.confirmHeader}>
+                  <View style={styles.confirmIconBox}>
+                    <Ionicons name="alert-circle-outline" size={20} color="#F5A3B1" />
+                  </View>
+                  <Text style={styles.confirmTitle}>¿Terminar entrenamiento?</Text>
+                </View>
+                <Text style={styles.confirmMessage}>
+                  Se saldrá de la sesión actual sin guardarla en tu historial.
+                </Text>
+                <View style={styles.confirmActions}>
+                  <Pressable
+                    onPress={() => setConfirmarTerminarVisible(false)}
+                    style={({ pressed }) => [
+                      styles.confirmCancelBtn,
+                      pressed && { opacity: 0.75 },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancelar"
+                  >
+                    <Text style={styles.confirmCancelText}>Cancelar</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setConfirmarTerminarVisible(false);
+                      onDescartarSesion();
+                    }}
+                    style={({ pressed }) => [
+                      styles.confirmDangerBtn,
+                      pressed && { opacity: 0.75 },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Confirmar terminar entrenamiento"
+                  >
+                    <Text style={styles.confirmDangerText}>Sí, terminar</Text>
+                  </Pressable>
+                </View>
+              </Pressable>
+            </Pressable>
+          )}
         </View>
       </FondoPantalla>
     </KeyboardAvoidingView>

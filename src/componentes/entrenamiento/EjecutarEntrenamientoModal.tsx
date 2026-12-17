@@ -1891,6 +1891,7 @@ export default function EjecutarEntrenamientoModal({
           repsI: s.repsI || '',
           carga: s.carga,
           cargaI: s.cargaI,
+          completado: Boolean(s.completado),
           estado: s.estado || 'normal',
           tipo: s.tipo || 'normal',
           repsMin: s.repsMin,
@@ -2154,7 +2155,7 @@ export default function EjecutarEntrenamientoModal({
     setEjerciciosState(ejerciciosActualizados);
     setNotasSesion(edicion.notasSesion);
   };
-  // Descartar Sesión
+  // Descartar / Terminar Sesión sin guardar
   const descartarSesion = () =>
     seguro(async () => {
       if (registro) {
@@ -2162,7 +2163,7 @@ export default function EjecutarEntrenamientoModal({
       }
       setResumenVisible(false);
       onClose();
-      mostrarMensaje('Entrenamiento Descartado', 'Se canceló el registro de esta sesión.');
+      mostrarMensaje('Entrenamiento terminado', 'La sesión se cerró sin guardarse en tu historial.');
     });
   const { volumenTotalKg, ejerciciosResumen } = calcularMetricasResumen();
   return (
