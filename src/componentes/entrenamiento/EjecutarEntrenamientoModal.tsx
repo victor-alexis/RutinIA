@@ -1,7 +1,13 @@
 import { styles } from './EjecutarEntrenamientoModal.estilos';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Modal, Pressable, ScrollView, Text, TextInput, View, KeyboardAvoidingView, Keyboard, Platform } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View, KeyboardAvoidingView, Keyboard, Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -295,6 +301,79 @@ const SENSACIONES_EJERCICIO = [
   { emoji: '😐', etiqueta: 'Normal' },
   { emoji: '🔥', etiqueta: 'Alta fatiga' },
 ] as const;
+type IconoCargaSesion =
+  | 'barbell-outline'
+  | 'document-text-outline'
+  | 'refresh-circle-outline'
+  | 'play-circle-outline';
+function PantallaCargaSesion({
+  titulo,
+  subtitulo,
+  icono,
+  onClose,
+  topInset,
+  gutter,
+}: {
+  titulo: string;
+  subtitulo: string;
+  icono: IconoCargaSesion;
+  onClose: () => void;
+  topInset: number;
+  gutter: number;
+}) {
+  const progreso = useSharedValue(0.08);
+  useEffect(() => {
+    progreso.value = withTiming(0.92, {
+      duration: 1100,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [progreso]);
+  const barraEstilo = useAnimatedStyle(() => ({
+    width: `${Math.min(100, Math.max(8, progreso.value * 100))}%`,
+  }));
+  return (
+    <View style={styles.cargaContainer}>
+      <Pressable
+        onPress={onClose}
+        hitSlop={10}
+        style={[
+          styles.cargaCloseBtn,
+          { top: topInset + 12, right: Math.max(gutter, 16) },
+        ]}
+        accessibilityRole="button"
+        accessibilityLabel="Cancelar carga de la sesión"
+      >
+        <Ionicons name="close" size={20} color={noir.platinum} />
+      </Pressable>
+      <View style={styles.cargaCard}>
+        <View style={styles.cargaIconBox}>
+          <Ionicons name={icono} size={28} color={noir.lavender} />
+        </View>
+        <Text style={styles.cargaKicker}>RUTINIA · PREPARANDO SESIÓN</Text>
+        <Text style={styles.cargaTitulo}>{titulo}</Text>
+        <Text style={styles.cargaSubtitulo}>{subtitulo}</Text>
+        <View
+          style={styles.cargaBarraTrack}
+          accessibilityRole="progressbar"
+          accessibilityLabel={titulo}
+        >
+          <Animated.View style={[styles.cargaBarraFill, barraEstilo]}>
+            <LinearGradient
+              colors={[noir.info, '#2DD4BF', noir.mint]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
+            />
+          </Animated.View>
+        </View>
+        <View style={styles.cargaEstadoRow}>
+          <ActivityIndicator size="small" color={noir.mint} />
+          <Text style={styles.cargaEstadoText}>Un momento, estamos preparando todo…</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
 export default function EjecutarEntrenamientoModal({
   visible,
   registro,
@@ -305,6 +384,12 @@ export default function EjecutarEntrenamientoModal({
   modoResumen = false,
 }: Props) {
   const esModoResumen = Boolean(modoResumen || (registro?.completado && !modoReanudar));
+  const claveSesion =
+    visible && registro
+      ? `${registro.id}|${registro.fecha}|${
+          fecha ? `${fecha.getFullYear()}-${fecha.getMonth() + 1}-${fecha.getDate()}` : ''
+        }|${modoReanudar ? 'reanudar' : 'normal'}|${esModoResumen ? 'resumen' : 'entrenar'}`
+      : '';
   // ── Responsive layout centralizado con useLayout ───────────────────────────
   const {
     width,
@@ -348,6 +433,11 @@ export default function EjecutarEntrenamientoModal({
   const [historialMap, setHistorialMap] = useState<HistoricoMap>({});
   // ESTADO DE LOBBY / PRE-PARTIDA
   const [enLobby, setEnLobby] = useState(true);
+  // CARGA / TRANSICIÓN DE SESIÓN
+  const [claveCargada, setClaveCargada] = useState('');
+  const [cargandoSesion, setCargandoSesion] = useState(false);
+  const [iniciandoSesion, setIniciandoSesion] = useState(false);
+  const iniciandoSesionRef = useRef(false);
   // TIMER PERSISTENTE (Único cronómetro de la sesión)
   const [estadoTimer, setEstadoTimer] = useState<EstadoTimer | null>(null);
   const [segundosTranscurridos, setSegundosTranscurridos] = useState(0);
@@ -361,6 +451,7 @@ export default function EjecutarEntrenamientoModal({
   const [alcanceAgregar, setAlcanceAgregar] = useState<{ modo: 'solo_hoy' | 'rutina'; posicion: 'final' | 'despues' } | null>(null);
   const [reemplazoMenu, setReemplazoMenu] = useState<{ ejIdx: number } | null>(null);
   const [previaEjercicio, setPreviaEjercicio] = useState<{ ejIdx: number; nombre: string } | null>(null);
+  const [notaEnfocada, setNotaEnfocada] = useState(false);
   const [carruselArrastrando, setCarruselArrastrando] = useState(false);
   const [configuracionCargaModal, setConfiguracionCargaModal] = useState<{
     ejIdx: number;
@@ -402,12 +493,53 @@ export default function EjecutarEntrenamientoModal({
     },
     []
   );
+  // Al cerrar el modal se limpia todo el estado de la sesión para que la próxima
+  // apertura nunca muestre ni un frame del contenido anterior.
+  useEffect(() => {
+    if (visible) return;
+    const limpieza = setTimeout(() => {
+      setClaveCargada('');
+      setCargandoSesion(false);
+      setIniciandoSesion(false);
+      iniciandoSesionRef.current = false;
+      setResumenVisible(false);
+      setEnLobby(true);
+      setEjerciciosState([]);
+      ejerciciosStateActualRef.current = [];
+      setNotasSesion('');
+      setHistorialMap({});
+      setEstadoTimer(null);
+      setSegundosTranscurridos(0);
+      setEjercicioActivoIndex(0);
+      ejercicioActivoIndexRef.current = 0;
+      setFocusTeclado(null);
+      setSerieMenu(null);
+      setEjercicioMenu(null);
+      setSelectorIntercambio(null);
+      setAlcanceAgregar(null);
+      setReemplazoMenu(null);
+      setPreviaEjercicio(null);
+      setNotaEnfocada(false);
+      setConfiguracionCargaModal(null);
+      setConfirmacionPermanente(null);
+      setConfirmacionEliminarEjercicio(null);
+      setConfirmacionDuplicado(null);
+      setSnackbar(null);
+      if (timerIntervalRef.current) {
+        clearInterval(timerIntervalRef.current);
+        timerIntervalRef.current = null;
+      }
+    }, 0);
+    return () => clearTimeout(limpieza);
+  }, [visible]);
   // Cargar o restaurar sesión
   useEffect(() => {
     if (!visible || !registro) return;
     let cancelado = false;
-    const timer = setTimeout(async () => {
+    const claveObjetivo = claveSesion;
+    const cargarSesion = async () => {
       const borradorPrevio = await obtenerBorradorSesion(registro.id);
+      if (cancelado) return;
       let parsedEjercicios: EjercicioState[] = [];
       let notasTexto = '';
       if (!esModoResumen && borradorPrevio && borradorPrevio.ejerciciosState && borradorPrevio.ejerciciosState.length > 0) {
@@ -552,6 +684,7 @@ export default function EjecutarEntrenamientoModal({
           ejerciciosState: parsedEjercicios,
           ejercicioActivoIndex: indiceRestaurado,
         });
+        if (cancelado) return;
       }
       // Cargar historial previo para todos los ejercicios (rutina + fallback global para kg y placas)
       const map: HistoricoMap = {};
@@ -630,9 +763,8 @@ export default function EjecutarEntrenamientoModal({
           }
         }
       }
-      if (!cancelado) {
-        setHistorialMap(map);
-      }
+      if (cancelado) return;
+      setHistorialMap(map);
       // Si estamos en modo resumen (sesión completada), no iniciar timer ni lobby
       if (esModoResumen) {
         let duracionSegs = parsearNotasSesion(registro.notas).duracionSegundos;
@@ -668,12 +800,61 @@ export default function EjecutarEntrenamientoModal({
           }
         }
       }
+    };
+    const timer = setTimeout(() => {
+      setCargandoSesion(true);
+      setIniciandoSesion(false);
+      iniciandoSesionRef.current = false;
+      setResumenVisible(false);
+      setEnLobby(!esModoResumen);
+      setEjerciciosState([]);
+      ejerciciosStateActualRef.current = [];
+      setNotasSesion('');
+      setHistorialMap({});
+      setEstadoTimer(null);
+      setSegundosTranscurridos(0);
+      setEjercicioActivoIndex(0);
+      ejercicioActivoIndexRef.current = 0;
+      setFocusTeclado(null);
+      setSerieMenu(null);
+      setEjercicioMenu(null);
+      setSelectorIntercambio(null);
+      setAlcanceAgregar(null);
+      setReemplazoMenu(null);
+      setPreviaEjercicio(null);
+      setNotaEnfocada(false);
+      setConfiguracionCargaModal(null);
+      setConfirmacionPermanente(null);
+      setConfirmacionEliminarEjercicio(null);
+      setConfirmacionDuplicado(null);
+      setSnackbar(null);
+      if (timerIntervalRef.current) {
+        clearInterval(timerIntervalRef.current);
+        timerIntervalRef.current = null;
+      }
+      void cargarSesion()
+        .catch((error) => {
+          console.warn('No se pudo preparar la sesión de entrenamiento:', error);
+          if (!cancelado) {
+            if (esModoResumen) {
+              setResumenVisible(true);
+            } else {
+              setEnLobby(true);
+            }
+          }
+        })
+        .finally(() => {
+          if (!cancelado) {
+            setClaveCargada(claveObjetivo);
+            setCargandoSesion(false);
+          }
+        });
     }, 0);
     return () => {
       cancelado = true;
       clearTimeout(timer);
     };
-  }, [visible, registro, modoReanudar, esModoResumen]);
+  }, [visible, registro, modoReanudar, esModoResumen, claveSesion]);
   // Manejador del Interval del Timer (se actualiza cada 1 seg de manera eficiente)
   useEffect(() => {
     if (!visible || !estadoTimer) {
@@ -794,6 +975,33 @@ export default function EjecutarEntrenamientoModal({
     return () => clearTimeout(temporizador);
   }, [focusTeclado, altoTecladoEntrenamiento, isKeyboardVisible, alturaPantalla, width]);
   if (!fecha || !registro) return null;
+  const sesionLista = !cargandoSesion && claveCargada === claveSesion;
+  const cargaPorInicio = iniciandoSesion && !esModoResumen;
+  const mostrarCarga =
+    !sesionLista ||
+    (esModoResumen && !resumenVisible) ||
+    cargaPorInicio;
+  const tituloCarga = cargaPorInicio
+    ? 'Iniciando entrenamiento'
+    : esModoResumen
+    ? 'Cargando resumen'
+    : modoReanudar
+    ? 'Reanudando entrenamiento'
+    : 'Preparando entrenamiento';
+  const subtituloCarga = cargaPorInicio
+    ? 'Activando el cronómetro y preparando la sesión...'
+    : esModoResumen
+    ? 'Organizando tus ejercicios, series y estadísticas...'
+    : modoReanudar
+    ? 'Recuperando tu progreso y ejercicios pendientes...'
+    : 'Cargando ejercicios e historial reciente...';
+  const iconoCarga: IconoCargaSesion = cargaPorInicio
+    ? 'play-circle-outline'
+    : esModoResumen
+    ? 'document-text-outline'
+    : modoReanudar
+    ? 'refresh-circle-outline'
+    : 'barbell-outline';
   const totalSeriesEnSesion = ejerciciosState.reduce((acc, ej) => acc + ej.series.filter((s) => s.estado !== 'no_hecha').length, 0);
   const totalSeriesCompletadas = ejerciciosState.reduce(
     (acc, ej) => acc + ej.series.filter((s) => s.completado && s.estado !== 'no_hecha').length,
@@ -805,11 +1013,18 @@ export default function EjecutarEntrenamientoModal({
   );
   // Iniciar la sesión de entrenamiento desde el lobby
   const iniciarEntrenamiento = async () => {
-    setEnLobby(false);
-    if (registro) {
+    if (!registro || iniciandoSesionRef.current) return;
+    iniciandoSesionRef.current = true;
+    setIniciandoSesion(true);
+    setFocusTeclado(null);
+    await seguro(async () => {
       const st = await obtenerOIniciarTimer(registro.id);
       setEstadoTimer(st);
-    }
+      setSegundosTranscurridos(calcularSegundosTranscurridos(st));
+      setEnLobby(false);
+    });
+    iniciandoSesionRef.current = false;
+    setIniciandoSesion(false);
   };
   // Pausar o reanudar el timer
   const togglePausaTimer = async () => {
@@ -2359,6 +2574,16 @@ export default function EjecutarEntrenamientoModal({
         keyboardVerticalOffset={0}
       >
         <FondoPantalla variante="negro_gradiente">
+          {mostrarCarga ? (
+            <PantallaCargaSesion
+              titulo={tituloCarga}
+              subtitulo={subtituloCarga}
+              icono={iconoCarga}
+              onClose={onClose}
+              topInset={topInset}
+              gutter={gutter}
+            />
+          ) : esModoResumen ? null : (
           <View style={{ flex: 1, paddingTop: isLandscape ? Math.max(topInset, 6) : Math.max(topInset, Platform.OS === 'ios' ? 44 : 16) }}>
             {/* LOBBY PRE-PARTIDA */}
             {enLobby ? (
@@ -2708,23 +2933,43 @@ export default function EjecutarEntrenamientoModal({
                       />
                       {/* Tarjeta Dinámica de Nota del Ejercicio Activo */}
                       <View style={styles.focusNotesCard}>
+                        <LinearGradient
+                          colors={['rgba(92, 200, 255, 0.10)', 'rgba(92, 200, 255, 0.0)']}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 1 }}
+                          style={styles.focusNotesGlow}
+                          pointerEvents="none"
+                        />
                         <View style={styles.focusNotesHeader}>
                           <View style={styles.focusNotesIcon}>
-                            <Ionicons name="clipboard-outline" size={13} color={noir.info} />
+                            <Ionicons name="create-outline" size={15} color={noir.info} />
                           </View>
-                          <Text style={styles.focusNotesKicker}>NOTA DEL EJERCICIO</Text>
+                          <View style={styles.focusNotesHeaderText}>
+                            <Text style={styles.focusNotesKicker}>NOTA DEL EJERCICIO</Text>
+                            <Text style={styles.focusNotesExerciseTitle} numberOfLines={1}>
+                              {parsearEjercicioInfo({ nombre: ejActivo.nombre }).nombreLimpio}
+                            </Text>
+                          </View>
+                          <View style={styles.focusNotesBadge}>
+                            <Text style={styles.focusNotesBadgeText}>OPCIONAL</Text>
+                          </View>
                         </View>
-                        <Text style={styles.focusNotesExerciseTitle} numberOfLines={2}>
-                          {parsearEjercicioInfo({ nombre: ejActivo.nombre }).nombreLimpio}
-                        </Text>
-                        <View style={styles.focusNotesInputWrap}>
+                        <View
+                          style={[
+                            styles.focusNotesInputWrap,
+                            notaEnfocada && styles.focusNotesInputWrapFocused,
+                          ]}
+                        >
                           <TextInput
-                            placeholder="Registra notas, técnica, peso u observaciones para este ejercicio..."
-                            placeholderTextColor="rgba(255, 255, 255, 0.28)"
+                            placeholder="Técnica, cargas, sensaciones u observaciones…"
+                            placeholderTextColor="rgba(152, 161, 175, 0.52)"
                             multiline
-                            numberOfLines={3}
                             value={ejActivo.notaEjercicio || ''}
-                            onFocus={() => setFocusTeclado(null)}
+                            onFocus={() => {
+                              setFocusTeclado(null);
+                              setNotaEnfocada(true);
+                            }}
+                            onBlur={() => setNotaEnfocada(false)}
                             onChangeText={(texto) => cambiarNotaEjercicioActivo(indexValido, texto)}
                             editable={!esModoResumen}
                             inputMode="text"
@@ -2735,34 +2980,42 @@ export default function EjecutarEntrenamientoModal({
                             style={styles.focusNotesInput}
                           />
                         </View>
-                        <View style={styles.focusNotesChipsRow}>
-                          {SENSACIONES_EJERCICIO.map(({ emoji, etiqueta }) => {
-                            const activo = (ejActivo.notaEjercicio || '')
-                              .toLowerCase()
-                              .includes(etiqueta.toLowerCase());
-                            return (
-                              <Pressable
-                                key={etiqueta}
-                                onPress={() => alternarSensacionEjercicio(indexValido, etiqueta)}
-                                disabled={esModoResumen}
-                                style={({ pressed }) => [
-                                  styles.focusNotesChip,
-                                  activo && styles.focusNotesChipActivo,
-                                  pressed && { opacity: 0.78 },
-                                ]}
-                              >
-                                <Text style={styles.focusNotesChipEmoji}>{emoji}</Text>
-                                <Text
-                                  style={[
-                                    styles.focusNotesChipText,
-                                    activo && styles.focusNotesChipTextActivo,
+                        <View style={styles.focusNotesSensationBlock}>
+                          <Text style={styles.focusNotesSensationLabel}>SENSACIÓN DE HOY</Text>
+                          <View style={styles.focusNotesChipsRow}>
+                            {SENSACIONES_EJERCICIO.map(({ emoji, etiqueta }) => {
+                              const activo = (ejActivo.notaEjercicio || '')
+                                .toLowerCase()
+                                .includes(etiqueta.toLowerCase());
+                              return (
+                                <Pressable
+                                  key={etiqueta}
+                                  onPress={() => alternarSensacionEjercicio(indexValido, etiqueta)}
+                                  disabled={esModoResumen}
+                                  accessibilityRole="button"
+                                  accessibilityState={{ selected: activo }}
+                                  style={({ pressed }) => [
+                                    styles.focusNotesChip,
+                                    activo && styles.focusNotesChipActivo,
+                                    pressed && { opacity: 0.78 },
                                   ]}
                                 >
-                                  {etiqueta}
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
+                                  <Text style={styles.focusNotesChipEmoji}>{emoji}</Text>
+                                  <Text
+                                    numberOfLines={1}
+                                    adjustsFontSizeToFit
+                                    minimumFontScale={0.82}
+                                    style={[
+                                      styles.focusNotesChipText,
+                                      activo && styles.focusNotesChipTextActivo,
+                                    ]}
+                                  >
+                                    {etiqueta}
+                                  </Text>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
                         </View>
                       </View>
                     </>
@@ -2887,10 +3140,11 @@ export default function EjecutarEntrenamientoModal({
               </View>
             )}
           </View>
+          )}
         </FondoPantalla>
       </KeyboardAvoidingView>
       {/* MODAL DE RESUMEN Y CONFIRMACIÓN */}
-      {resumenVisible && (
+      {resumenVisible && !mostrarCarga && (
         <ResumenEntrenamientoModal
           visible={resumenVisible}
           nombreRutina={registro.rutina_nombre || registro.rutinas?.nombre || 'Entrenamiento del Día'}

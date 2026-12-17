@@ -153,7 +153,7 @@ export default function HeroEjercicioActivo({
                 accessibilityLabel="Reemplazar ejercicio"
               >
                 <Ionicons name="swap-horizontal" size={14} color={noir.lavender} />
-                <Text numberOfLines={1} style={styles.pillText}>Reemplazar</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={styles.pillText}>Reemplazar</Text>
               </Pressable>
             )}
 
@@ -168,7 +168,7 @@ export default function HeroEjercicioActivo({
                 accessibilityLabel="Ver historial y previa del ejercicio"
               >
                 <Ionicons name="analytics-outline" size={14} color={noir.mint} />
-                <Text numberOfLines={1} style={styles.pillText}>Previa</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={styles.pillText}>Previa</Text>
               </Pressable>
             )}
 
@@ -183,7 +183,7 @@ export default function HeroEjercicioActivo({
                 accessibilityLabel="Opciones del ejercicio"
               >
                 <Ionicons name="ellipsis-horizontal" size={14} color={noir.platinum} />
-                <Text numberOfLines={1} style={styles.pillText}>Opciones</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={styles.pillText}>Opciones</Text>
               </Pressable>
             )}
           </View>
@@ -344,26 +344,27 @@ const styles = StyleSheet.create({
   },
   pillsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'stretch',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 7,
     marginTop: 14,
     width: '100%',
   },
   pillBtn: {
-    flex: 1,
-    flexBasis: 0,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 'auto',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 5,
     minHeight: 38,
     backgroundColor: 'rgba(255, 255, 255, 0.04)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.09)',
-    paddingVertical: 7,
-    paddingHorizontal: 8,
-    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 7,
+    borderRadius: 11,
   },
   pillBtnPressed: {
     backgroundColor: 'rgba(255, 255, 255, 0.12)',
@@ -372,8 +373,11 @@ const styles = StyleSheet.create({
   pillText: {
     color: noir.platinum,
     fontFamily: fuentes.bold,
-    fontSize: 11.5,
-    letterSpacing: 0.1,
+    fontSize: 11,
+    lineHeight: 14,
+    letterSpacing: 0.05,
+    includeFontPadding: false,
+    flexShrink: 0,
   },
   modalOverlay: {
     flex: 1,
