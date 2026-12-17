@@ -4,6 +4,7 @@ import { Modal, Pressable, ScrollView, Text, TextInput, View, KeyboardAvoidingVi
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { colores, fuentes, noir } from '../../constantes/colores';
 import { useLayout } from '../../hooks/useLayout';
 import FondoPantalla from '../comunes/FondoPantalla';
@@ -361,6 +362,7 @@ export default function EjecutarEntrenamientoModal({
   const [reemplazoMenu, setReemplazoMenu] = useState<{ ejIdx: number } | null>(null);
   const [previaEjercicio, setPreviaEjercicio] = useState<{ ejIdx: number; nombre: string } | null>(null);
   const [solicitudTutorial, setSolicitudTutorial] = useState(0);
+  const [carruselArrastrando, setCarruselArrastrando] = useState(false);
   const [configuracionCargaIdx, setConfiguracionCargaIdx] = useState<number | null>(null);
   useEffect(() => { leerPreferenciasCarga().then(setPreferenciasCarga).catch(() => undefined); }, []);
   useEffect(() => { ejerciciosStateActualRef.current = ejerciciosState; }, [ejerciciosState]);
@@ -840,6 +842,9 @@ export default function EjecutarEntrenamientoModal({
     const siguiente = fijarIndiceActivo(index);
     setFocusTeclado(null);
     guardarDraftAuto(ejerciciosState, notasSesion, siguiente);
+    if (scrollOffsetRef.current > 24) {
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+    }
   };
   /**
    * Persiste el orden actual de la sesión en la rutina base. Solo se ejecuta
@@ -2525,25 +2530,54 @@ export default function EjecutarEntrenamientoModal({
                       </Text>
                     </View>
                   </View>
+
+                  {/* Barra de progreso estética global de la sesión */}
+                  <View
+                    style={styles.focusProgressWrap}
+                    accessibilityRole="progressbar"
+                    accessibilityValue={{
+                      min: 0,
+                      max: 100,
+                      now:
+                        totalSeriesEnSesion > 0
+                          ? Math.min(100, Math.round((totalSeriesCompletadas / totalSeriesEnSesion) * 100))
+                          : 0,
+                    }}
+                  >
+                    <View style={styles.focusProgressTrack}>
+                      {(() => {
+                        const pct =
+                          totalSeriesEnSesion > 0
+                            ? Math.min(100, Math.round((totalSeriesCompletadas / totalSeriesEnSesion) * 100))
+                            : 0;
+                        if (pct <= 0) return null;
+                        return (
+                          <View style={[styles.focusProgressFillWrap, { width: `${pct}%` }]}>
+                            <LinearGradient
+                              colors={
+                                pct >= 100
+                                  ? ['#2DD4BF', noir.mint, '#B8FFE6']
+                                  : [noir.info, '#2DD4BF', noir.mint]
+                              }
+                              start={{ x: 0, y: 0 }}
+                              end={{ x: 1, y: 0 }}
+                              style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
+                            />
+                            {pct < 100 && <View style={styles.focusProgressTip} />}
+                          </View>
+                        );
+                      })()}
+                    </View>
+                  </View>
                 </View>
-                {/* Carrusel Superior de Ejercicios con GIFs en modo oscuro */}
-                <CarruselEjerciciosEncabezado
-                  ejercicios={itemsCarrusel}
-                  activoIndex={indexValido}
-                  onSelectEjercicio={seleccionarEjercicioActivo}
-                  onReordenar={moverEjercicio}
-                  onDragStart={() => setFocusTeclado(null)}
-                  deshabilitado={esModoResumen}
-                  onAddEjercicio={!esModoResumen ? () => setAlcanceAgregar({ modo: 'solo_hoy', posicion: 'despues' }) : undefined}
-                  style={{ marginHorizontal: gutter, marginBottom: 10 }}
-                />
-                {/* Contenido Scrollable del Ejercicio Activo */}
+                {/* Contenido Scrollable del Ejercicio Activo (incluye carrusel compacto para ocultarse al bajar) */}
                 <ScrollView
                   ref={scrollRef}
+                  scrollEnabled={!carruselArrastrando}
                   contentContainerStyle={{
                     paddingHorizontal: gutter,
                     paddingBottom: scrollBottomPad + 40,
-                    gap: 14,
+                    gap: 12,
                   }}
                   keyboardShouldPersistTaps="handled"
                   showsVerticalScrollIndicator={false}
@@ -2552,6 +2586,16 @@ export default function EjecutarEntrenamientoModal({
                     scrollOffsetRef.current = event.nativeEvent.contentOffset.y;
                   }}
                 >
+                  <CarruselEjerciciosEncabezado
+                    ejercicios={itemsCarrusel}
+                    activoIndex={indexValido}
+                    onSelectEjercicio={seleccionarEjercicioActivo}
+                    onReordenar={moverEjercicio}
+                    onDragStart={() => setFocusTeclado(null)}
+                    onDragStateChange={setCarruselArrastrando}
+                    deshabilitado={esModoResumen}
+                    onAddEjercicio={!esModoResumen ? () => setAlcanceAgregar({ modo: 'solo_hoy', posicion: 'despues' }) : undefined}
+                  />
                   {Boolean(ejActivo) && (
                     <>
                       {/* Hero con Animación Anatómica y Píldoras de Acción */}

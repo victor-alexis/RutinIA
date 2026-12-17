@@ -27,6 +27,7 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -54,17 +55,19 @@ interface Props {
   onReordenar?: (desde: number, hasta: number) => void;
   /** Se dispara al comenzar a arrastrar una tarjeta (útil para cerrar el teclado). */
   onDragStart?: () => void;
+  /** Notifica cuando inicia o termina el arrastre (para bloquear scroll vertical padre). */
+  onDragStateChange?: (arrastrando: boolean) => void;
   onAddEjercicio?: () => void;
   /** En resumen/lectura se deshabilita el arrastre y las acciones de mover. */
   deshabilitado?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
-const CARD_GAP = 8;
+const CARD_GAP = 6;
 const CARD_PADDING = 2;
-const ADD_BUTTON_WIDTH = 84;
+const ADD_BUTTON_WIDTH = 68;
 const LONG_PRESS_MS = 270;
-const DRAG_SCALE = 1.07;
+const DRAG_SCALE = 1.05;
 const SNAP_MS = 180;
 const AUTO_SCROLL_INTERVAL_MS = 36;
 const AUTO_SCROLL_STEP = 14;
@@ -191,6 +194,7 @@ export default function CarruselEjerciciosEncabezado({
   onSelectEjercicio,
   onReordenar,
   onDragStart,
+  onDragStateChange,
   onAddEjercicio,
   deshabilitado = false,
   style,
@@ -222,12 +226,23 @@ export default function CarruselEjerciciosEncabezado({
 
   const prevDraggingRef = useRef<string | null>(null);
   useEffect(() => {
-    const empezo = Boolean(draggingId) && !prevDraggingRef.current;
+    const activo = Boolean(draggingId);
+    const estabaActivo = Boolean(prevDraggingRef.current);
     prevDraggingRef.current = draggingId;
-    if (empezo) {
+    if (activo && !estabaActivo) {
       onDragStart?.();
     }
-  }, [draggingId, onDragStart]);
+    if (activo !== estabaActivo) {
+      onDragStateChange?.(activo);
+    }
+  }, [draggingId, onDragStart, onDragStateChange]);
+
+  useEffect(
+    () => () => {
+      onDragStateChange?.(false);
+    },
+    [onDragStateChange]
+  );
 
   useEffect(() => {
     if (!reordenPendiente) return;
@@ -245,9 +260,9 @@ export default function CarruselEjerciciosEncabezado({
   const total = ejercicios.length;
   const safeIndex = Math.min(Math.max(activoIndex, 0), Math.max(total - 1, 0));
 
-  const activeWidth = isCompact ? 112 : 124;
-  const inactiveWidth = isCompact ? 72 : 80;
-  const cardHeight = isCompact ? 96 : 100;
+  const activeWidth = isCompact ? 136 : 150;
+  const inactiveWidth = isCompact ? 98 : 108;
+  const cardHeight = isCompact ? 50 : 54;
 
   const widths = useMemo(
     () =>
@@ -623,19 +638,6 @@ export default function CarruselEjerciciosEncabezado({
     [deshabilitado, onReordenar, total]
   );
 
-  const seriesCompletadasSesion = ejercicios.reduce(
-    (acc, item) => acc + item.seriesCompletadas,
-    0
-  );
-  const totalSeriesSesion = ejercicios.reduce(
-    (acc, item) => acc + item.totalSeries,
-    0
-  );
-  const progresoSesion =
-    totalSeriesSesion > 0
-      ? Math.min(100, Math.round((seriesCompletadasSesion / totalSeriesSesion) * 100))
-      : 0;
-
   const estiloClone = useAnimatedStyle(() => ({
     transform: [
       { translateX: dragScreenX.value },
@@ -660,35 +662,14 @@ export default function CarruselEjerciciosEncabezado({
 
   return (
     <View style={[styles.outerContainer, style]}>
-      <View style={styles.headerRow}>
-        <View style={styles.headerCopy}>
-          {Boolean(draggingId) && (
-            <View style={styles.eyebrowRow}>
-              <View style={[styles.liveDot, styles.liveDotDragging]} />
-              <Text style={[styles.eyebrow, styles.eyebrowDragging]} numberOfLines={1}>
-                {`REORDENANDO · POSICIÓN ${posicionDestinoVisual} DE ${total}`}
-              </Text>
-            </View>
-          )}
-          <Text style={styles.headerTitle} numberOfLines={1}>
-            {draggingId
-              ? 'Suelta para fijar el orden'
-              : `Ejercicio ${safeIndex + 1} de ${Math.max(total, 1)}`}
+      {Boolean(draggingId) && (
+        <View style={styles.dragStatusRow}>
+          <View style={styles.dragDot} />
+          <Text style={styles.dragStatusText} numberOfLines={1}>
+            Reordenando · posición {posicionDestinoVisual} de {total} · suelta para fijar
           </Text>
         </View>
-
-        <View style={styles.headerStats}>
-          <Text style={styles.headerStatsValue}>
-            {seriesCompletadasSesion}
-            <Text style={styles.headerStatsMuted}>/{totalSeriesSesion}</Text>
-          </Text>
-          <Text style={styles.headerStatsLabel}>SERIES</Text>
-        </View>
-      </View>
-
-      <View style={styles.overallTrack}>
-        <View style={[styles.overallFill, { width: `${progresoSesion}%` }]} />
-      </View>
+      )}
 
       <View style={styles.filmstripRow}>
         {total > 1 && (
@@ -707,7 +688,7 @@ export default function CarruselEjerciciosEncabezado({
             }}
             accessibilityLabel="Ejercicio anterior"
           >
-            <Ionicons name="chevron-back" size={14} color={noir.platinum} />
+            <Ionicons name="chevron-back" size={13} color={noir.platinum} />
           </Pressable>
         )}
 
@@ -725,7 +706,7 @@ export default function CarruselEjerciciosEncabezado({
             {total === 0 ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Text style={styles.emptyText}>Sin ejercicios</Text>
-                {onAddEjercicio && <BotonAnadirEjercicio onPress={onAddEjercicio} />}
+                {onAddEjercicio && <BotonAnadirEjercicio onPress={onAddEjercicio} height={cardHeight} />}
               </View>
             ) : (
               <ScrollView
@@ -784,6 +765,7 @@ export default function CarruselEjerciciosEncabezado({
                   <BotonAnadirEjercicio
                     onPress={onAddEjercicio}
                     dimmed={Boolean(draggingId)}
+                    height={cardHeight}
                   />
                 )}
               </ScrollView>
@@ -810,7 +792,7 @@ export default function CarruselEjerciciosEncabezado({
             }}
             accessibilityLabel="Ejercicio siguiente"
           >
-            <Ionicons name="chevron-forward" size={14} color={noir.platinum} />
+            <Ionicons name="chevron-forward" size={13} color={noir.platinum} />
           </Pressable>
         )}
 
@@ -873,6 +855,7 @@ function CarouselEjercicioCard({
   oculto,
 }: CardProps) {
   const desplazamientoAnimado = useSharedValue(0);
+  const escalaActiva = useSharedValue(activo ? 1 : 0.97);
 
   useLayoutEffect(() => {
     if (!arrastrando) {
@@ -885,8 +868,19 @@ function CarouselEjercicioCard({
     });
   }, [arrastrando, desplazamiento, desplazamientoAnimado]);
 
+  useEffect(() => {
+    escalaActiva.value = withSpring(activo ? 1 : 0.97, {
+      damping: 18,
+      stiffness: 240,
+      mass: 0.6,
+    });
+  }, [activo, escalaActiva]);
+
   const estiloAnimado = useAnimatedStyle(() => ({
-    transform: [{ translateX: desplazamientoAnimado.value }],
+    transform: [
+      { translateX: desplazamientoAnimado.value },
+      { scale: escalaActiva.value },
+    ],
   }));
 
   const accionesAccesibles =
@@ -966,6 +960,7 @@ function CarouselEjercicioContenido({
         styles.card,
         { width, height },
         activo ? styles.cardActive : styles.cardInactive,
+        completado && !activo && styles.cardDoneIdle,
         dragging && styles.cardDragging,
         WEB_NO_CALLOUT_STYLE,
       ]}
@@ -973,73 +968,68 @@ function CarouselEjercicioContenido({
       {activo && (
         <LinearGradient
           pointerEvents="none"
-          colors={['#FFFFFF', '#F1F5FB', '#CFD9E7']}
+          colors={['rgba(20, 184, 166, 0.22)', 'rgba(13, 20, 31, 0.96)']}
           start={{ x: 0, y: 0 }}
-          end={{ x: 0.35, y: 1 }}
-          style={[StyleSheet.absoluteFill, { borderRadius: 14 }]}
+          end={{ x: 1, y: 1 }}
+          style={[StyleSheet.absoluteFill, { borderRadius: 12 }]}
         />
       )}
 
-      <View style={styles.cardTopRow}>
-        <View
-          style={[
-            styles.thumb,
-            activo && styles.thumbActive,
-            completado && !activo && styles.thumbDone,
-          ]}
-        >
-          <EjercicioGif
-            uri={gifInfo.gifUrl}
-            style={styles.thumbImage}
-            contentFit="contain"
-            animated={activo && !dragging}
-            paused={!activo || dragging}
-          />
-        </View>
-
-        <View
-          style={[
-            styles.statusChip,
-            activo && styles.statusChipActive,
-            completado && styles.statusChipDone,
-          ]}
-        >
-          {completado ? (
-            <Ionicons
-              name="checkmark"
-              size={10}
-              color={activo ? '#0A6B4B' : noir.mint}
-            />
-          ) : (
-            <Text style={[styles.statusText, activo && styles.statusTextActive]}>
-              {item.seriesCompletadas}/{item.totalSeries}
-            </Text>
-          )}
-        </View>
+      <View
+        style={[
+          styles.thumb,
+          activo && styles.thumbActive,
+          completado && styles.thumbDone,
+        ]}
+      >
+        <EjercicioGif
+          uri={gifInfo.gifUrl}
+          style={styles.thumbImage}
+          contentFit="contain"
+          animated={activo && !dragging}
+          paused={!activo || dragging}
+        />
+        {completado && (
+          <View style={styles.thumbDoneBadge}>
+            <Ionicons name="checkmark" size={8} color="#04120B" />
+          </View>
+        )}
       </View>
 
-      <Text
-        numberOfLines={2}
-        selectable={false}
-        style={[styles.cardName, activo ? styles.cardNameActive : styles.cardNameInactive]}
-      >
-        {nombreVisible}
-      </Text>
+      <View style={styles.cardBody}>
+        <Text
+          numberOfLines={activo ? 2 : 1}
+          selectable={false}
+          style={[styles.cardName, activo ? styles.cardNameActive : styles.cardNameInactive]}
+        >
+          {nombreVisible}
+        </Text>
 
-      {item.origenSesion === 'solo_hoy' && <Text style={styles.addedToday}>Añadido hoy</Text>}
-
-      <View style={[styles.cardTrack, activo && styles.cardTrackActive]}>
-        <View
-          style={[
-            styles.cardFill,
-            { width: `${progreso}%` },
-            activo
-              ? styles.cardFillActive
-              : completado
-              ? styles.cardFillDone
-              : styles.cardFillIdle,
-          ]}
-        />
+        <View style={styles.cardFooter}>
+          <View style={[styles.cardTrack, activo && styles.cardTrackActive]}>
+            <LinearGradient
+              colors={
+                completado
+                  ? ['#2DD4BF', noir.mint]
+                  : activo
+                  ? [noir.info, '#2DD4BF']
+                  : ['rgba(255,255,255,0.45)', 'rgba(255,255,255,0.65)']
+              }
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={[styles.cardFill, { width: `${progreso}%` }]}
+            />
+          </View>
+          <Text
+            style={[
+              styles.statusText,
+              activo && styles.statusTextActive,
+              completado && styles.statusTextDone,
+            ]}
+          >
+            {item.seriesCompletadas}/{item.totalSeries}
+          </Text>
+        </View>
       </View>
     </View>
   );
@@ -1048,9 +1038,11 @@ function CarouselEjercicioContenido({
 function BotonAnadirEjercicio({
   onPress,
   dimmed = false,
+  height,
 }: {
   onPress: () => void;
   dimmed?: boolean;
+  height: number;
 }) {
   return (
     <Pressable
@@ -1058,129 +1050,73 @@ function BotonAnadirEjercicio({
       disabled={dimmed}
       style={({ pressed }) => [
         styles.addExercise,
+        { height },
         dimmed && { opacity: 0.35 },
         pressed && !dimmed && { opacity: 0.7 },
       ]}
       accessibilityRole="button"
       accessibilityLabel="Añadir ejercicio"
     >
-      <Ionicons name="add" size={20} color={noir.info} />
-      <Text style={styles.addExerciseText}>Añadir ejercicio</Text>
+      <Ionicons name="add" size={16} color={noir.info} />
+      <Text style={styles.addExerciseText}>Añadir</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   outerContainer: {
-    backgroundColor: 'rgba(10, 12, 17, 0.9)',
-    borderRadius: 16,
+    backgroundColor: 'rgba(10, 13, 20, 0.86)',
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.075)',
-    paddingTop: 10,
-    paddingBottom: 8,
-    paddingHorizontal: 8,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.26,
-    shadowRadius: 16,
-    elevation: 5,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 2,
-    gap: 10,
-  },
-  headerCopy: {
-    flex: 1,
-    minWidth: 0,
-  },
-  eyebrowRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 6,
     gap: 5,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.24,
+    shadowRadius: 12,
+    elevation: 4,
   },
-  liveDot: {
-    width: 5,
-    height: 5,
+  dragStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 6,
+    paddingBottom: 2,
+  },
+  dragDot: {
+    width: 6,
+    height: 6,
     borderRadius: 3,
-    backgroundColor: noir.mint,
-  },
-  liveDotDragging: {
     backgroundColor: noir.info,
   },
-  eyebrow: {
-    color: noir.muted2,
-    fontFamily: fuentes.bold,
-    fontSize: 7.5,
-    letterSpacing: 0.85,
-    flexShrink: 1,
-  },
-  eyebrowDragging: {
+  dragStatusText: {
     color: noir.info,
-  },
-  headerTitle: {
-    color: noir.text,
-    fontFamily: fuentes.extraBold,
-    fontSize: 12.5,
-    letterSpacing: -0.15,
-    marginTop: 1,
-  },
-  headerStats: {
-    alignItems: 'flex-end',
-    minWidth: 46,
-  },
-  headerStatsValue: {
-    color: noir.text,
-    fontFamily: fuentes.black,
-    fontSize: 14,
-    lineHeight: 15,
-  },
-  headerStatsMuted: {
-    color: noir.muted2,
     fontFamily: fuentes.bold,
     fontSize: 9,
-  },
-  headerStatsLabel: {
-    color: noir.muted2,
-    fontFamily: fuentes.bold,
-    fontSize: 6.5,
-    letterSpacing: 0.9,
-    marginTop: 1,
-  },
-  overallTrack: {
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.07)',
-    overflow: 'hidden',
-    marginTop: 7,
-    marginBottom: 8,
-    marginHorizontal: 2,
-  },
-  overallFill: {
-    height: '100%',
-    borderRadius: 2,
-    backgroundColor: noir.pearl,
+    letterSpacing: 0.35,
+    textTransform: 'uppercase',
+    flex: 1,
   },
   filmstripRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: 4,
   },
   navArrowButton: {
-    width: 24,
-    height: 42,
+    width: 22,
+    height: 36,
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.035)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: 'rgba(255, 255, 255, 0.065)',
     zIndex: 2,
   },
   navArrowDisabled: {
-    opacity: 0.22,
+    opacity: 0.2,
   },
   scrollWrap: {
     flex: 1,
@@ -1194,22 +1130,30 @@ const styles = StyleSheet.create({
     paddingVertical: CARD_PADDING,
   },
   card: {
-    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    borderRadius: 12,
     borderWidth: 1,
-    padding: 7,
-    justifyContent: 'space-between',
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+    overflow: 'hidden',
   },
   cardInactive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.035)',
-    borderColor: 'rgba(255, 255, 255, 0.065)',
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderColor: 'rgba(255, 255, 255, 0.075)',
+  },
+  cardDoneIdle: {
+    borderColor: 'rgba(63, 242, 176, 0.25)',
+    backgroundColor: 'rgba(63, 242, 176, 0.04)',
   },
   cardActive: {
-    backgroundColor: '#FFFFFF',
-    borderColor: 'rgba(255, 255, 255, 0.9)',
-    shadowColor: '#CEE1F7',
-    shadowOffset: { width: 0, height: 7 },
+    backgroundColor: '#0C131E',
+    borderColor: 'rgba(45, 212, 191, 0.72)',
+    shadowColor: '#2DD4BF',
+    shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.22,
-    shadowRadius: 10,
+    shadowRadius: 8,
     elevation: 5,
   },
   cardDragging: {
@@ -1221,108 +1165,114 @@ const styles = StyleSheet.create({
   dragClone: {
     position: 'absolute',
     zIndex: 40,
-    borderRadius: 14,
+    borderRadius: 12,
     shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 12 },
+    shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.45,
-    shadowRadius: 18,
-    elevation: 18,
-  },
-  cardTopRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 2,
+    shadowRadius: 16,
+    elevation: 16,
   },
   thumb: {
     width: 32,
     height: 32,
-    borderRadius: 10,
-    backgroundColor: 'rgba(9, 11, 15, 0.72)',
+    borderRadius: 9,
+    backgroundColor: '#05070B',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.09)',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+    position: 'relative',
+    flexShrink: 0,
   },
   thumbActive: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#090B0F',
-    borderColor: 'rgba(9, 11, 15, 0.22)',
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    borderColor: 'rgba(45, 212, 191, 0.42)',
   },
   thumbDone: {
-    borderColor: 'rgba(63, 242, 176, 0.3)',
+    borderColor: 'rgba(63, 242, 176, 0.48)',
   },
   thumbImage: {
-    width: '94%',
-    height: '94%',
+    width: '92%',
+    height: '92%',
   },
-  statusChip: {
-    minWidth: 20,
-    height: 15,
-    paddingHorizontal: 3,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.055)',
+  thumbDoneBadge: {
+    position: 'absolute',
+    bottom: 1,
+    right: 1,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: noir.mint,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  statusChipActive: {
-    backgroundColor: 'rgba(9, 12, 18, 0.08)',
-  },
-  statusChipDone: {
-    backgroundColor: 'rgba(63, 242, 176, 0.16)',
-  },
-  statusText: {
-    color: noir.muted,
-    fontFamily: fuentes.bold,
-    fontSize: 6.5,
-    letterSpacing: 0.1,
-  },
-  statusTextActive: {
-    color: 'rgba(9, 12, 18, 0.62)',
+  cardBody: {
+    flex: 1,
+    minWidth: 0,
+    height: '100%',
+    justifyContent: 'space-between',
+    paddingVertical: 1,
   },
   cardName: {
     fontFamily: fuentes.bold,
     textTransform: 'uppercase',
-    letterSpacing: 0.2,
-    marginTop: 4,
+    letterSpacing: 0.15,
   },
   cardNameActive: {
-    color: '#090B0F',
-    fontSize: 9.5,
-    lineHeight: 11.5,
+    color: '#F8FAFC',
+    fontSize: 8.5,
+    lineHeight: 10.5,
   },
   cardNameInactive: {
-    color: 'rgba(255, 255, 255, 0.52)',
+    color: 'rgba(255, 255, 255, 0.62)',
     fontSize: 8,
     lineHeight: 10,
   },
-  cardTrack: {
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.07)',
-    overflow: 'hidden',
-    marginTop: 5,
-  },
-  addedToday: {
-    color: noir.info,
-    fontFamily: fuentes.bold,
-    fontSize: 6.2,
+  cardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     marginTop: 2,
+  },
+  cardTrack: {
+    flex: 1,
+    height: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    overflow: 'hidden',
+  },
+  cardTrackActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  cardFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  statusText: {
+    color: 'rgba(255, 255, 255, 0.42)',
+    fontFamily: fuentes.bold,
+    fontSize: 7.5,
+    fontVariant: ['tabular-nums'],
+  },
+  statusTextActive: {
+    color: '#A8FFE0',
+  },
+  statusTextDone: {
+    color: noir.mint,
   },
   addExercise: {
     width: ADD_BUTTON_WIDTH,
-    height: 86,
-    borderRadius: 13,
+    borderRadius: 12,
     borderWidth: 1,
     borderStyle: 'dashed',
     borderColor: 'rgba(92, 200, 255, 0.34)',
     backgroundColor: 'rgba(92, 200, 255, 0.055)',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 2,
   },
   addExerciseText: {
     color: noir.info,
@@ -1330,27 +1280,11 @@ const styles = StyleSheet.create({
     fontSize: 8,
     textAlign: 'center',
   },
-  cardTrackActive: {
-    backgroundColor: 'rgba(9, 12, 18, 0.12)',
-  },
-  cardFill: {
-    height: '100%',
-    borderRadius: 2,
-  },
-  cardFillActive: {
-    backgroundColor: '#090B0F',
-  },
-  cardFillIdle: {
-    backgroundColor: 'rgba(255, 255, 255, 0.36)',
-  },
-  cardFillDone: {
-    backgroundColor: noir.mint,
-  },
   emptyText: {
     color: noir.muted2,
     fontFamily: fuentes.medium,
     fontSize: 10,
-    paddingVertical: 18,
+    paddingVertical: 14,
     textAlign: 'center',
   },
 });
