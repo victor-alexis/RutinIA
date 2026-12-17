@@ -662,16 +662,14 @@ export default function CarruselEjerciciosEncabezado({
     <View style={[styles.outerContainer, style]}>
       <View style={styles.headerRow}>
         <View style={styles.headerCopy}>
-          <View style={styles.eyebrowRow}>
-            <View style={[styles.liveDot, draggingId && styles.liveDotDragging]} />
-            <Text style={[styles.eyebrow, draggingId && styles.eyebrowDragging]} numberOfLines={1}>
-              {draggingId
-                ? `REORDENANDO · POSICIÓN ${posicionDestinoVisual} DE ${total}`
-                : puedeReordenar
-                ? 'SESIÓN EN VIVO · MANTÉN Y ARRASTRA'
-                : 'SESIÓN EN VIVO'}
-            </Text>
-          </View>
+          {Boolean(draggingId) && (
+            <View style={styles.eyebrowRow}>
+              <View style={[styles.liveDot, styles.liveDotDragging]} />
+              <Text style={[styles.eyebrow, styles.eyebrowDragging]} numberOfLines={1}>
+                {`REORDENANDO · POSICIÓN ${posicionDestinoVisual} DE ${total}`}
+              </Text>
+            </View>
+          )}
           <Text style={styles.headerTitle} numberOfLines={1}>
             {draggingId
               ? 'Suelta para fijar el orden'

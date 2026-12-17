@@ -9,7 +9,7 @@ import { useLayout } from '../../hooks/useLayout';
 import FondoPantalla from '../comunes/FondoPantalla';
 import { BotonMetalLiquido } from '../efectos/BotonMetalLiquido';
 import CarruselEjerciciosEncabezado from './CarruselEjerciciosEncabezado';
-import HeroEjercicioActivo, { obtenerGrupoMuscularLegible } from './HeroEjercicioActivo';
+import HeroEjercicioActivo from './HeroEjercicioActivo';
 import TablaSeriesFocus from './TablaSeriesFocus';
 import HistorialEjercicioModal from './HistorialEjercicioModal';
 import ResumenEntrenamientoModal from './ResumenEntrenamientoModal';
@@ -2421,51 +2421,104 @@ export default function EjecutarEntrenamientoModal({
             ) : (
               /* PANTALLA PRINCIPAL: MODO FOCUS DE ENTRENAMIENTO EN VIVO */
               <View style={{ flex: 1, width: '100%', maxWidth: contentMaxWidth, alignSelf: 'center', position: 'relative' }}>
-                {/* Top Header Bar: timer central + acciones de sesión */}
-                <View style={[styles.focusTopBar, { paddingHorizontal: gutter }]}>
-                  <Pressable
-                    onPress={onClose}
-                    hitSlop={10}
-                    style={styles.focusChevronBtn}
-                    accessibilityLabel="Cerrar entrenamiento"
-                  >
-                    <Ionicons name="chevron-down" size={19} color={noir.platinum} />
-                  </Pressable>
-                  <Pressable onPress={togglePausaTimer} style={styles.focusTimerBox} hitSlop={6}>
-                    <Text style={styles.focusTimerText}>
-                      {formatearTiempo(segundosTranscurridos)}
-                    </Text>
-                    <View style={styles.focusSubtitleRow}>
-                      <View style={styles.focusLiveDot} />
-                      <Text style={styles.focusSubtitleText} numberOfLines={1}>
-                        {registro.rutina_nombre || registro.rutinas?.nombre || registro.plan_nombre || 'Entrenamiento'}
-                        {' · '}
+                {/* Top Header Shell: cronómetro HUD + rutina y plan de entrenamiento */}
+                <View style={[styles.focusHeaderShell, { paddingHorizontal: gutter }]}>
+                  <View style={styles.focusTopBar}>
+                    <Pressable
+                      onPress={onClose}
+                      hitSlop={10}
+                      style={styles.focusChevronBtn}
+                      accessibilityLabel="Cerrar entrenamiento"
+                    >
+                      <Ionicons name="chevron-down" size={18} color={noir.platinum} />
+                    </Pressable>
+                    <Pressable
+                      onPress={togglePausaTimer}
+                      style={[
+                        styles.focusTimerPill,
+                        estadoTimer?.pausado && styles.focusTimerPillPaused,
+                      ]}
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        estadoTimer?.pausado ? 'Cronómetro pausado, toca para reanudar' : 'Cronómetro en curso, toca para pausar'
+                      }
+                    >
+                      <View
+                        style={[
+                          styles.focusLiveDot,
+                          estadoTimer?.pausado && styles.focusLiveDotPaused,
+                        ]}
+                      />
+                      <Ionicons
+                        name="stopwatch-outline"
+                        size={14}
+                        color={estadoTimer?.pausado ? noir.champagne : noir.mint}
+                      />
+                      <Text
+                        style={[
+                          styles.focusTimerText,
+                          estadoTimer?.pausado && styles.focusTimerTextPaused,
+                        ]}
+                      >
+                        {formatearTiempo(segundosTranscurridos)}
+                      </Text>
+                      {Boolean(estadoTimer?.pausado) && (
+                        <View style={[styles.focusTimerStatusPill, styles.focusTimerStatusPillPaused]}>
+                          <Text style={[styles.focusTimerStatusText, styles.focusTimerStatusTextPaused]}>
+                            PAUSA
+                          </Text>
+                        </View>
+                      )}
+                    </Pressable>
+                    <View style={styles.focusHeaderActions}>
+                      <Pressable
+                        onPress={togglePausaTimer}
+                        style={[
+                          styles.focusTimerIconBtn,
+                          estadoTimer?.pausado && styles.focusTimerIconBtnPaused,
+                        ]}
+                        hitSlop={6}
+                        accessibilityLabel={estadoTimer?.pausado ? 'Reanudar sesión' : 'Pausar sesión'}
+                      >
+                        <Ionicons
+                          name={estadoTimer?.pausado ? 'play' : 'pause'}
+                          size={14}
+                          color={estadoTimer?.pausado ? noir.champagne : noir.platinum}
+                        />
+                      </Pressable>
+                      <Pressable
+                        onPress={abrirResumenConfirmacion}
+                        style={styles.focusTerminarBtn}
+                        hitSlop={6}
+                        accessibilityLabel="Terminar entrenamiento"
+                      >
+                        <Ionicons name="close" size={12} color="#F7B6C1" />
+                        <Text style={styles.focusTerminarBtnText}>Terminar</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  <View style={styles.focusContextStrip}>
+                    <View style={styles.focusContextLeft}>
+                      {Boolean(registro.plan_nombre || registro.planes_entrenamiento?.nombre) && (
+                        <View style={styles.focusPlanRow}>
+                          <View style={styles.focusPlanDot} />
+                          <Text style={styles.focusPlanText} numberOfLines={1}>
+                            {registro.plan_nombre || registro.planes_entrenamiento?.nombre}
+                          </Text>
+                        </View>
+                      )}
+                      <Text style={styles.focusRoutineTitle} numberOfLines={1}>
+                        {registro.rutina_nombre || registro.rutinas?.nombre || 'Entrenamiento libre'}
+                      </Text>
+                    </View>
+                    <View style={styles.focusDayPill}>
+                      <Ionicons name="calendar-outline" size={11} color={noir.muted} />
+                      <Text style={styles.focusDayText} numberOfLines={1}>
                         {nombreDia(fecha)}
                       </Text>
                     </View>
-                  </Pressable>
-                  <View style={styles.focusHeaderActions}>
-                    <Pressable
-                      onPress={togglePausaTimer}
-                      style={styles.focusTimerIconBtn}
-                      hitSlop={6}
-                      accessibilityLabel={estadoTimer?.pausado ? 'Reanudar sesión' : 'Pausar sesión'}
-                    >
-                      <Ionicons
-                        name={estadoTimer?.pausado ? 'play' : 'pause'}
-                        size={15}
-                        color={estadoTimer?.pausado ? noir.champagne : noir.platinum}
-                      />
-                    </Pressable>
-                    <Pressable
-                      onPress={abrirResumenConfirmacion}
-                      style={styles.focusTerminarBtn}
-                      hitSlop={6}
-                      accessibilityLabel="Terminar entrenamiento"
-                    >
-                      <Ionicons name="close" size={11} color="#F7B6C1" />
-                      <Text style={styles.focusTerminarBtnText}>Terminar</Text>
-                    </Pressable>
                   </View>
                 </View>
                 {/* Carrusel Superior de Ejercicios con GIFs en modo oscuro */}
@@ -2610,11 +2663,6 @@ export default function EjecutarEntrenamientoModal({
                             <Ionicons name="clipboard-outline" size={13} color={noir.info} />
                           </View>
                           <Text style={styles.focusNotesKicker}>NOTA DEL EJERCICIO</Text>
-                          <View style={styles.focusNotesDynamicBadge}>
-                            <Text style={styles.focusNotesDynamicBadgeText} numberOfLines={1}>
-                              Dinámica · {obtenerGrupoMuscularLegible(ejActivo.nombre)}
-                            </Text>
-                          </View>
                         </View>
                         <Text style={styles.focusNotesExerciseTitle} numberOfLines={2}>
                           {parsearEjercicioInfo({ nombre: ejActivo.nombre }).nombreLimpio}

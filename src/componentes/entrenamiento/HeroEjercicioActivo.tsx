@@ -35,13 +35,6 @@ const MUSCULO_ES: Record<string, string> = {
   'upper back': 'Espalda alta',
 };
 
-export function obtenerGrupoMuscularLegible(nombreEjercicio: string): string {
-  const infoParsed = parsearEjercicioInfo({ nombre: nombreEjercicio });
-  const nombreParaBuscar = infoParsed.nombreLimpio || nombreEjercicio;
-  const gifInfo = obtenerGifEjercicio(nombreParaBuscar);
-  return MUSCULO_ES[gifInfo.muscle?.toLowerCase()] || gifInfo.muscle || 'Cuerpo';
-}
-
 const EQUIPO_ES: Record<string, string> = {
   barbell: 'Barra',
   bodyweight: 'Peso corporal',
@@ -73,9 +66,7 @@ interface Props {
 export default function HeroEjercicioActivo({
   nombreEjercicio,
   totalSeries,
-  seriesCompletadas = 0,
   objetivoTexto,
-  nombrePlan,
   indiceEjercicio,
   totalEjercicios,
   onReemplazar,
@@ -104,13 +95,10 @@ export default function HeroEjercicioActivo({
     MUSCULO_ES[gifInfo.muscle?.toLowerCase()] || gifInfo.muscle || 'Cuerpo';
   const equipamientoTexto = equipamientoLegible.toUpperCase();
   const grupoMuscular = grupoLegible.toUpperCase();
-  const completadas = Math.min(Math.max(seriesCompletadas, 0), totalSeries);
-  const completado = totalSeries > 0 && completadas >= totalSeries;
   const indiceTexto =
     indiceEjercicio !== undefined && totalEjercicios !== undefined
       ? `Ejercicio ${String(indiceEjercicio + 1).padStart(2, '0')} / ${String(totalEjercicios).padStart(2, '0')}`
       : 'Ejercicio activo';
-  const subtitulo = `Técnica guiada · ${grupoLegible.toLowerCase()}`;
   const meta = `${equipamientoTexto} · ${totalSeries} ${totalSeries === 1 ? 'serie' : 'series'} · ${objetivoTexto || 'Fuerza / Hipertrofia'}`;
 
   return (
@@ -147,22 +135,6 @@ export default function HeroEjercicioActivo({
           </View>
         </Pressable>
 
-        {/* Cabecera de contexto: plan + estado en proceso */}
-        <View style={styles.heroHead}>
-          <View style={styles.planBadge}>
-            <View style={styles.planDot} />
-            <Text style={styles.planBadgeText} numberOfLines={1}>
-              {nombrePlan || 'Sesión de hoy'}
-            </Text>
-          </View>
-          <View style={[styles.liveBadge, completado && styles.liveBadgeDone]}>
-            <View style={[styles.liveDot, completado && styles.liveDotDone]} />
-            <Text style={[styles.liveBadgeText, completado && styles.liveBadgeTextDone]}>
-              {completado ? 'Completado' : 'En proceso'}
-            </Text>
-          </View>
-        </View>
-
         {/* Bloque textual descriptivo */}
         <View style={styles.heroCopy}>
           <Text style={styles.heroEyebrow} numberOfLines={1}>
@@ -173,9 +145,6 @@ export default function HeroEjercicioActivo({
             numberOfLines={2}
           >
             {nombreEjercicio}
-          </Text>
-          <Text style={styles.heroSub} numberOfLines={1}>
-            {subtitulo}
           </Text>
           <Text style={styles.heroMeta} numberOfLines={2}>
             {meta}
@@ -360,79 +329,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginTop: 12,
-    marginBottom: 10,
-  },
-  planBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 24,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    backgroundColor: 'rgba(92, 200, 255, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(92, 200, 255, 0.24)',
-    maxWidth: '62%',
-  },
-  planDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: noir.info,
-  },
-  planBadgeText: {
-    color: '#CDEEFF',
-    fontFamily: fuentes.bold,
-    fontSize: 9.5,
-    letterSpacing: 0.45,
-    textTransform: 'uppercase',
-  },
-  liveBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: 24,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    backgroundColor: 'rgba(63, 242, 176, 0.075)',
-    borderWidth: 1,
-    borderColor: 'rgba(63, 242, 176, 0.24)',
-  },
-  liveBadgeDone: {
-    backgroundColor: 'rgba(63, 242, 176, 0.15)',
-    borderColor: 'rgba(63, 242, 176, 0.42)',
-  },
-  liveDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: noir.mint,
-    shadowColor: noir.mint,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.8,
-    shadowRadius: 5,
-  },
-  liveDotDone: {
-    backgroundColor: noir.mint,
-  },
-  liveBadgeText: {
-    color: noir.mint,
-    fontFamily: fuentes.bold,
-    fontSize: 9.5,
-    letterSpacing: 0.45,
-    textTransform: 'uppercase',
-  },
-  liveBadgeTextDone: {
-    color: '#A8FFE0',
-  },
   heroCopy: {
     minWidth: 0,
+    marginTop: 14,
   },
   heroEyebrow: {
     color: 'rgba(255, 255, 255, 0.48)',
@@ -453,18 +352,12 @@ const styles = StyleSheet.create({
     fontSize: 19,
     lineHeight: 23,
   },
-  heroSub: {
-    color: 'rgba(226, 232, 240, 0.78)',
-    fontFamily: fuentes.medium,
-    fontSize: 11.5,
-    marginTop: 3,
-  },
   heroMeta: {
     color: noir.muted,
     fontFamily: fuentes.medium,
     fontSize: 9.5,
     lineHeight: 13,
-    marginTop: 4,
+    marginTop: 5,
   },
   pillsRow: {
     flexDirection: 'row',
