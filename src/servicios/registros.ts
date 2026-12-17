@@ -534,7 +534,8 @@ export async function obtenerHistorialPrevioRutina(
       supabase
         .from('registros_entrenamiento')
         .select('*, rutinas(nombre), ejercicios_registro(*)')
-        .eq('rutina_id', rutinaId),
+        .eq('rutina_id', rutinaId)
+        .eq('completado', true),
       usuarioId
     )
       .order('fecha', { ascending: false })
@@ -570,6 +571,7 @@ export async function obtenerHistorialPrevioEjercicio(
       supabase
         .from('ejercicios_registro')
         .select('*, registros_entrenamiento!inner(fecha, completado)')
+        .eq('registros_entrenamiento.completado', true)
         .ilike('nombre', `%${nombreLimpio}%`),
       usuarioId
     )
@@ -798,7 +800,7 @@ function sinAcentos(texto: string): string {
   return texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
-function normalizarNombreEjercicio(nombre?: string | null): string {
+export function normalizarNombreEjercicio(nombre?: string | null): string {
   return sinAcentos(nombre || '')
     .toLowerCase()
     .replace(/[.,;:()]/g, ' ')

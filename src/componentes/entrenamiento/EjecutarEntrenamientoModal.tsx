@@ -9,7 +9,7 @@ import { useLayout } from '../../hooks/useLayout';
 import FondoPantalla from '../comunes/FondoPantalla';
 import { BotonMetalLiquido } from '../efectos/BotonMetalLiquido';
 import CarruselEjerciciosEncabezado from './CarruselEjerciciosEncabezado';
-import HeroEjercicioActivo from './HeroEjercicioActivo';
+import HeroEjercicioActivo, { obtenerGrupoMuscularLegible } from './HeroEjercicioActivo';
 import TablaSeriesFocus from './TablaSeriesFocus';
 import HistorialEjercicioModal from './HistorialEjercicioModal';
 import ResumenEntrenamientoModal from './ResumenEntrenamientoModal';
@@ -25,6 +25,8 @@ import {
   sincronizarNotasEjercicios,
   obtenerHistorialPrevioRutina,
   obtenerHistorialPrevioEjercicio,
+  obtenerHistorialEjercicio,
+  normalizarNombreEjercicio,
   eliminarEjerciciosObsoletos,
   crearEjercicioRegistroSesion,
 } from '../../servicios/registros';
@@ -121,6 +123,8 @@ export type EjercicioState = {
 type SerieHistorica = {
   peso: string;
   reps: string;
+  pesoI?: string;
+  repsI?: string;
   repsMin?: number;
   repsMax?: number;
   rir: string;
@@ -136,6 +140,70 @@ type HistoricoEjercicio = {
   series: SerieHistorica[];
 };
 type HistoricoMap = Record<string, HistoricoEjercicio>;
+function claveHistorialEjercicio(nombre?: string | null): string {
+  const limpio = parsearEjercicioInfo({ nombre: nombre || '' }).nombreLimpio;
+  return normalizarNombreEjercicio(limpio) || (nombre || '').trim().toLowerCase();
+}
+function tieneDatosSerieHistorica(series: SerieHistorica[]): boolean {
+  return series.some(
+    (s) =>
+      Boolean(s.peso) ||
+      Boolean(s.pesoI) ||
+      Boolean(s.reps) ||
+      Boolean(s.repsI) ||
+      (s.carga?.tipo === 'placas' && (s.carga.placas || 0) > 0) ||
+      (s.cargaI?.tipo === 'placas' && (s.cargaI.placas || 0) > 0)
+  );
+}
+function construirHistoricoDesdeSesion(sesion: SesionHistorialEjercicio): HistoricoEjercicio {
+  const dObj = new Date(sesion.fecha + 'T12:00:00');
+  const fechaFormateada = `${nombreDia(dObj)} ${dObj.getDate()}`;
+  const seriesFiltradas = sesion.series.some((s) => s.estado !== 'no_hecha')
+    ? sesion.series.filter((s) => s.estado !== 'no_hecha')
+    : sesion.series;
+  return {
+    fechaFormateada,
+    series: seriesFiltradas.map((s) => ({
+      peso: s.pesoD > 0 ? String(s.pesoD) : '',
+      pesoI: s.pesoI > 0 ? String(s.pesoI) : '',
+      reps: s.repsD > 0 ? String(s.repsD) : '',
+      repsI: s.repsI > 0 ? String(s.repsI) : '',
+      repsMin: s.repsMin ?? undefined,
+      repsMax: s.repsMax ?? undefined,
+      rir: s.rir != null ? String(s.rir) : '',
+      nota: s.nota || '',
+      repsParciales: s.repsParciales || 0,
+      esDropset: Boolean(s.esDropset),
+      drops: (s.drops || []).map((d) => ({
+        orden: d.orden,
+        kg: d.kg > 0 ? String(d.kg) : '',
+        reps: d.reps > 0 ? String(d.reps) : '',
+        rir: d.rir != null ? String(d.rir) : undefined,
+      })),
+      carga:
+        s.carga ||
+        (s.placasD > 0 ? { tipo: 'placas', placas: s.placasD } : undefined),
+      cargaI:
+        s.cargaI ||
+        (s.placasI > 0 ? { tipo: 'placas', placas: s.placasI } : undefined),
+    })),
+  };
+}
+async function cargarHistoricoEjercicioIndividual(
+  nombreEjercicio: string,
+  fechaActual?: string,
+  registroActualId?: string | null
+): Promise<HistoricoEjercicio | null> {
+  try {
+    const sesiones = await obtenerHistorialEjercicio(nombreEjercicio, registroActualId);
+    if (sesiones.length > 0) {
+      return construirHistoricoDesdeSesion(sesiones[0]);
+    }
+  } catch {
+    // Fallback al resumen simple si la consulta enriquecida falla
+  }
+  return obtenerHistorialPrevioEjercicio(nombreEjercicio, fechaActual);
+}
 function limitarIndiceEjercicio(index: number, total: number): number {
   if (total <= 0) return 0;
   return Math.min(Math.max(0, Math.floor(index)), total - 1);
@@ -221,16 +289,11 @@ function numeroONull(valor?: string): number | null {
   const numero = Number(valor);
   return Number.isFinite(numero) ? numero : null;
 }
-const SUGERENCIAS_NOTA_EJERCICIO = [
-  'Asiento 4',
-  'Altura 5',
-  'Agarre medio',
-  'Tempo 3-1-1',
-  'Pausa 2 s',
-  'Rango completo',
-  'Control excéntrico',
-  'Sin molestias',
-];
+const SENSACIONES_EJERCICIO = [
+  { emoji: '🙂', etiqueta: 'Buena' },
+  { emoji: '😐', etiqueta: 'Normal' },
+  { emoji: '🔥', etiqueta: 'Alta fatiga' },
+] as const;
 export default function EjecutarEntrenamientoModal({
   visible,
   registro,
@@ -298,7 +361,6 @@ export default function EjecutarEntrenamientoModal({
   const [reemplazoMenu, setReemplazoMenu] = useState<{ ejIdx: number } | null>(null);
   const [previaEjercicio, setPreviaEjercicio] = useState<{ ejIdx: number; nombre: string } | null>(null);
   const [solicitudTutorial, setSolicitudTutorial] = useState(0);
-  const [modalNotaEjercicio, setModalNotaEjercicio] = useState<{ ejIdx: number; nota: string } | null>(null);
   const [configuracionCargaIdx, setConfiguracionCargaIdx] = useState<number | null>(null);
   useEffect(() => { leerPreferenciasCarga().then(setPreferenciasCarga).catch(() => undefined); }, []);
   useEffect(() => { ejerciciosStateActualRef.current = ejerciciosState; }, [ejerciciosState]);
@@ -349,9 +411,8 @@ export default function EjecutarEntrenamientoModal({
               drops: s.drops ? s.drops.map((d) => ({ ...d })) : [],
               estado,
               tipo: s.tipo || (estado === 'fallo' ? 'fallo' : 'normal'),
-              // Un estado no_hecha nunca puede quedar completado; un fallo
-              // siempre cuenta como completado y parte de RIR 0.
-              completado: estado === 'no_hecha' ? false : estado === 'fallo' ? true : s.completado,
+              // Un estado no_hecha nunca puede quedar completado; fallo en RIR mantiene el check actual.
+              completado: estado === 'no_hecha' ? false : s.completado,
               rir: estado === 'fallo' && !s.rir ? '0' : s.rir,
               repsMin: s.repsMin,
               repsMax: s.repsMax,
@@ -428,8 +489,6 @@ export default function EjecutarEntrenamientoModal({
               completado:
                 estado === 'no_hecha'
                   ? false
-                  : estado === 'fallo'
-                  ? true
                   : sDetail
                   ? sDetail.completado
                   : Boolean(e.completado),
@@ -480,52 +539,85 @@ export default function EjecutarEntrenamientoModal({
           ejercicioActivoIndex: indiceRestaurado,
         });
       }
-      // Cargar historial previo
+      // Cargar historial previo para todos los ejercicios (rutina + fallback global para kg y placas)
+      const map: HistoricoMap = {};
       if (registro.rutina_id) {
         const sesionPrevia = await obtenerHistorialPrevioRutina(registro.rutina_id, registro.fecha);
         if (!cancelado && sesionPrevia) {
-          const map: HistoricoMap = {};
           const dObj = new Date(sesionPrevia.fecha + 'T12:00:00');
           const fechaPrevStr = `${nombreDia(dObj)} ${dObj.getDate()}`;
           for (const ePrev of sesionPrevia.ejercicios_registro || []) {
             if (ePrev.nombre.startsWith('📌')) continue;
             const parsedPrev = parsearEjercicioInfo(ePrev);
-            const nLimpio = parsedPrev.nombreLimpio;
-            let cargasPrevias: { carga?: CargaSerie | null; cargaI?: CargaSerie | null }[] = [];
+            const clave = claveHistorialEjercicio(parsedPrev.nombreLimpio);
+            let cargasPrevias: { carga?: CargaSerie | null; cargaI?: CargaSerie | null; estado?: string }[] = [];
             try { cargasPrevias = JSON.parse((ePrev as any).detalles_json || '[]'); } catch { cargasPrevias = []; }
-            const sPrevArray: SerieHistorica[] = parsedPrev.detallesSets.map((ds) => ({
-              peso: ds.pesoD || (ePrev.peso ? ePrev.peso.toString() : ''),
-              reps: ds.repsD || (ePrev.repeticiones ? ePrev.repeticiones.toString() : ''),
-              repsMin: ds.repsMin,
-              repsMax: ds.repsMax,
-              rir: ds.rir || '',
-              nota: ds.nota || '',
-              repsParciales: ds.repsParciales || 0,
-              esDropset: ds.esDropset || false,
-              drops: ds.drops ? ds.drops.map((d) => ({ ...d })) : [],
-              carga:
-                cargasPrevias[ds.setNum - 1]?.carga ||
-                (ds.placasD ? { tipo: 'placas', placas: Number(ds.placasD) || 0 } : undefined),
-              cargaI:
-                cargasPrevias[ds.setNum - 1]?.cargaI ||
-                (ds.placasI ? { tipo: 'placas', placas: Number(ds.placasI) || 0 } : undefined),
-            }));
-            map[nLimpio] = {
-              fechaFormateada: fechaPrevStr,
-              series: sPrevArray.length > 0 ? sPrevArray : [
-                {
-                  peso: ePrev.peso ? ePrev.peso.toString() : '',
-                  reps: ePrev.repeticiones ? ePrev.repeticiones.toString() : '',
-                  rir: '',
-                  nota: '',
-                  carga: cargasPrevias[0]?.carga || undefined,
-                  cargaI: cargasPrevias[0]?.cargaI || undefined,
-                },
-              ],
-            };
+            const sPrevArray: SerieHistorica[] = parsedPrev.detallesSets
+              .filter((ds, idx) => ((cargasPrevias[idx]?.estado || ds.estado) !== 'no_hecha'))
+              .map((ds) => {
+                const detalleCarga = cargasPrevias[ds.setNum - 1];
+                return {
+                  peso: ds.pesoD || (ePrev.peso ? ePrev.peso.toString() : ''),
+                  pesoI: ds.pesoI || '',
+                  reps: ds.repsD || (ePrev.repeticiones ? ePrev.repeticiones.toString() : ''),
+                  repsI: ds.repsI || '',
+                  repsMin: ds.repsMin,
+                  repsMax: ds.repsMax,
+                  rir: ds.rir || '',
+                  nota: ds.nota || '',
+                  repsParciales: ds.repsParciales || 0,
+                  esDropset: ds.esDropset || false,
+                  drops: ds.drops ? ds.drops.map((d) => ({ ...d })) : [],
+                  carga:
+                    detalleCarga?.carga ||
+                    (ds.placasD ? { tipo: 'placas', placas: Number(ds.placasD) || 0 } : undefined),
+                  cargaI:
+                    detalleCarga?.cargaI ||
+                    (ds.placasI ? { tipo: 'placas', placas: Number(ds.placasI) || 0 } : undefined),
+                };
+              });
+            const seriesFinales = sPrevArray.length > 0 ? sPrevArray : [
+              {
+                peso: ePrev.peso ? ePrev.peso.toString() : '',
+                reps: ePrev.repeticiones ? ePrev.repeticiones.toString() : '',
+                rir: '',
+                nota: '',
+                carga: cargasPrevias[0]?.carga || undefined,
+                cargaI: cargasPrevias[0]?.cargaI || undefined,
+              },
+            ];
+            if (tieneDatosSerieHistorica(seriesFinales)) {
+              map[clave] = {
+                fechaFormateada: fechaPrevStr,
+                series: seriesFinales,
+              };
+            }
           }
-          setHistorialMap(map);
         }
+      }
+      // Para cualquier ejercicio sin previa (sesiones libres, ejercicios nuevos/sustituidos o realizados en otra rutina)
+      const faltantes = new Map<string, string>();
+      for (const ej of parsedEjercicios) {
+        const clave = claveHistorialEjercicio(ej.nombre);
+        if (!map[clave] && !faltantes.has(clave)) {
+          faltantes.set(clave, ej.nombre);
+        }
+      }
+      if (!cancelado && faltantes.size > 0) {
+        const entradas = await Promise.all(
+          Array.from(faltantes.entries()).map(async ([clave, nombre]) => {
+            const hist = await cargarHistoricoEjercicioIndividual(nombre, registro.fecha, registro.id);
+            return [clave, hist] as const;
+          })
+        );
+        for (const [clave, hist] of entradas) {
+          if (hist && tieneDatosSerieHistorica(hist.series)) {
+            map[clave] = hist;
+          }
+        }
+      }
+      if (!cancelado) {
+        setHistorialMap(map);
       }
       // Si estamos en modo resumen (sesión completada), no iniciar timer ni lobby
       if (esModoResumen) {
@@ -604,7 +696,7 @@ export default function EjecutarEntrenamientoModal({
   const modoRepsActivo = ejActivo ? resolverModoRepsEjercicio(ejActivo) : 'reps';
   const seriesFocus = useMemo(() => {
     if (!ejActivo) return [];
-    const hist = historialMap[ejActivo.nombre];
+    const hist = historialMap[claveHistorialEjercicio(ejActivo.nombre)] ?? historialMap[ejActivo.nombre];
     return ejActivo.series.map((s, sIdx) => {
       const prevSet = hist?.series[sIdx];
       const previaStr = prevSet ? formatearPreviaSerie(prevSet) : undefined;
@@ -850,13 +942,29 @@ export default function EjecutarEntrenamientoModal({
     setNotasSesion(texto);
     guardarDraftAuto(ejerciciosState, texto);
   };
-  const agregarSugerenciaNota = (sugerencia: string) => {
-    setModalNotaEjercicio((prev) => {
-      if (!prev) return prev;
-      const actual = prev.nota.trim();
-      if (actual.toLowerCase().includes(sugerencia.toLowerCase())) return prev;
-      const nota = actual ? `${actual} · ${sugerencia}` : sugerencia;
-      return { ...prev, nota };
+  const cambiarNotaEjercicioActivo = (ejIdx: number, texto: string) => {
+    setEjerciciosState((prev) => {
+      const next = prev.map((e, i) => (i === ejIdx ? { ...e, notaEjercicio: texto } : e));
+      guardarDraftAuto(next, notasSesion, ejIdx);
+      return next;
+    });
+  };
+  const alternarSensacionEjercicio = (ejIdx: number, etiqueta: string) => {
+    setEjerciciosState((prev) => {
+      const next = prev.map((e, i) => {
+        if (i !== ejIdx) return e;
+        const partes = (e.notaEjercicio || '')
+          .split('·')
+          .map((p) => p.trim())
+          .filter(Boolean);
+        const yaEstaba = partes.some((p) => p.toLowerCase() === etiqueta.toLowerCase());
+        const etiquetasFijas = new Set(SENSACIONES_EJERCICIO.map((s) => s.etiqueta.toLowerCase()));
+        const sinSensaciones = partes.filter((p) => !etiquetasFijas.has(p.toLowerCase()));
+        const siguientes = yaEstaba ? sinSensaciones : [...sinSensaciones, etiqueta];
+        return { ...e, notaEjercicio: siguientes.join(' · ') };
+      });
+      guardarDraftAuto(next, notasSesion, ejIdx);
+      return next;
     });
   };
   const toggleUnilateralEjercicio = (ejIdx: number) => {
@@ -1150,13 +1258,7 @@ export default function EjecutarEntrenamientoModal({
         series: ej.series.map((serie, indexSerie) => indexSerie !== sIndex ? serie : {
           ...serie,
           completado: !s.completado,
-          // Desmarcar una serie al fallo la devuelve a normal: fallo = completada.
-          estado:
-            s.estado === 'no_hecha'
-              ? 'normal'
-              : s.completado && serie.estado === 'fallo'
-              ? 'normal'
-              : serie.estado,
+          estado: s.estado === 'no_hecha' ? 'normal' : serie.estado,
         }),
       });
       guardarDraftAuto(next);
@@ -1281,7 +1383,7 @@ export default function EjecutarEntrenamientoModal({
     const { ejIdx, sIdx, campo } = focusTeclado;
     const ej = ejerciciosState[ejIdx];
     if (!ej) return undefined;
-    const hist = historialMap[ej.nombre];
+    const hist = historialMap[claveHistorialEjercicio(ej.nombre)] ?? historialMap[ej.nombre];
     if (campo === 'peso' || campo === 'pesoI') {
       const modoActual = resolverModoCargaEjercicio(ej);
       const cargaSerieAnterior = campo === 'pesoI' ? ej.series[sIdx - 1]?.cargaI : ej.series[sIdx - 1]?.carga;
@@ -1546,15 +1648,17 @@ export default function EjecutarEntrenamientoModal({
       );
       return;
     }
-    // Cargar historial del nuevo ejercicio
-    const histNuevo = await obtenerHistorialPrevioEjercicio(
+    // Cargar historial del nuevo ejercicio (soporta kg y placas en cualquier rutina o sesión libre)
+    const histNuevo = await cargarHistoricoEjercicioIndividual(
       nombreNuevoLimpio,
-      registro?.fecha
+      registro?.fecha,
+      registro?.id
     );
     if (histNuevo) {
+      const clave = claveHistorialEjercicio(nombreNuevoLimpio);
       setHistorialMap((prev) => ({
         ...prev,
-        [nombreNuevoLimpio]: histNuevo,
+        [clave]: histNuevo,
       }));
     }
     const esUnilateralNuevo = parsearEjercicioInfo({
@@ -1648,8 +1752,8 @@ export default function EjecutarEntrenamientoModal({
     }
 
     try {
-      const historial = await obtenerHistorialPrevioEjercicio(nombreLimpio, registro.fecha);
-      if (historial) setHistorialMap((prev) => ({ ...prev, [nombreLimpio]: historial }));
+      const historial = await cargarHistoricoEjercicioIndividual(nombreLimpio, registro.fecha, registro.id);
+      if (historial) setHistorialMap((prev) => ({ ...prev, [claveHistorialEjercicio(nombreLimpio)]: historial }));
       const preferencia = (await leerPreferenciasCarga())[normalizarNombreParaPreferencia(nombreLimpio)] || PREFERENCIA_CARGA_POR_DEFECTO;
       const parseado = parsearEjercicioInfo({ nombre: nombreLimpio });
       const seriesBase: SerieEjecucion[] = historial?.series.length
@@ -2149,8 +2253,8 @@ export default function EjecutarEntrenamientoModal({
           plan_nombre: planNombreFinal,
           rutina_nombre: rutinaNombreFinal,
         });
-        // Nota general + duración real persistidas en el registro.
-        await guardarNotaSesion(registro.id, notasSesion, segundosFinales);
+        // Duración real persistida en el registro (sin notas globales de sesión).
+        await guardarNotaSesion(registro.id, '', segundosFinales);
         // Notas por ejercicio, siempre vinculadas al nombre del ejercicio.
         await sincronizarNotasEjercicios(
           registro.id,
@@ -2461,173 +2565,106 @@ export default function EjecutarEntrenamientoModal({
                         onCambiarModoKg={aplicarModoCarga}
                         onCambiarModoReps={aplicarModoReps}
                         onActualizarSerie={(sIdx, patch) => {
-                          if (patch.drops) {
-                            setEjerciciosState((prev) => {
-                              const next = prev.map((ej, i) => {
-                                if (i !== indexValido) return ej;
-                                return {
-                                  ...ej,
-                                  series: ej.series.map((s, sj) => {
-                                    if (sj !== sIdx) return s;
-                                    return {
-                                      ...s,
-                                      esDropset: patch.drops!.length > 0,
-                                      drops: patch.drops!.map((d) => ({
-                                        orden: d.orden,
-                                        kg: d.peso,
-                                        reps: d.reps,
-                                        rir: d.rir || '',
-                                      })),
-                                    };
-                                  }),
-                                };
-                              });
-                              guardarDraftAuto(next);
-                              return next;
+                          setEjerciciosState((prev) => {
+                            const next = prev.map((ej, i) => {
+                              if (i !== indexValido) return ej;
+                              return {
+                                ...ej,
+                                series: ej.series.map((s, sj) => {
+                                  if (sj !== sIdx) return s;
+                                  const actualizado = { ...s };
+                                  if (patch.drops) {
+                                    actualizado.esDropset = patch.drops.length > 0;
+                                    actualizado.drops = patch.drops.map((d) => ({
+                                      orden: d.orden,
+                                      kg: d.peso,
+                                      reps: d.reps,
+                                      rir: d.rir || '',
+                                    }));
+                                  }
+                                  if (patch.repsParciales !== undefined) {
+                                    const repsParciales = patch.repsParciales ?? 0;
+                                    actualizado.tieneParciales = repsParciales > 0;
+                                    actualizado.repsParciales = repsParciales;
+                                  }
+                                  if (patch.tipo !== undefined) actualizado.tipo = patch.tipo;
+                                  if (patch.estado !== undefined) actualizado.estado = patch.estado;
+                                  if ('esRestPause' in patch) actualizado.esRestPause = Boolean(patch.esRestPause);
+                                  if ('repsMin' in patch) actualizado.repsMin = patch.repsMin;
+                                  if ('repsMax' in patch) actualizado.repsMax = patch.repsMax;
+                                  if (patch.completado !== undefined) actualizado.completado = patch.completado;
+                                  if (patch.rir !== undefined) actualizado.rir = patch.rir;
+                                  return actualizado;
+                                }),
+                              };
                             });
-                          }
-                          if (patch.repsParciales !== undefined) {
-                            const repsParciales = patch.repsParciales ?? 0;
-                            setEjerciciosState((prev) => {
-                              const next = prev.map((ej, i) => {
-                                if (i !== indexValido) return ej;
-                                return {
-                                  ...ej,
-                                  series: ej.series.map((s, sj) => {
-                                    if (sj !== sIdx) return s;
-                                    return {
-                                      ...s,
-                                      tieneParciales: repsParciales > 0,
-                                      repsParciales,
-                                    };
-                                  }),
-                                };
-                              });
-                              guardarDraftAuto(next);
-                              return next;
-                            });
-                          }
-                          if (patch.tipo !== undefined) {
-                            cambiarCampoSerie(indexValido, sIdx, 'tipo' as any, patch.tipo);
-                          }
-                          if (patch.estado !== undefined) {
-                            cambiarCampoSerie(indexValido, sIdx, 'estado' as any, patch.estado);
-                          }
-                          if ('esRestPause' in patch) {
-                            cambiarCampoSerie(indexValido, sIdx, 'esRestPause' as any, patch.esRestPause);
-                          }
-                          if ('repsMin' in patch) {
-                            cambiarCampoSerie(indexValido, sIdx, 'repsMin', patch.repsMin);
-                          }
-                          if ('repsMax' in patch) {
-                            cambiarCampoSerie(indexValido, sIdx, 'repsMax', patch.repsMax);
-                          }
-                          if (patch.completado !== undefined) {
-                            cambiarCampoSerie(indexValido, sIdx, 'completado', patch.completado);
-                          }
-                          if (patch.rir !== undefined) {
-                            cambiarCampoSerie(indexValido, sIdx, 'rir', patch.rir);
-                          }
+                            guardarDraftAuto(next);
+                            return next;
+                          });
                         }}
                       />
-                      {/* Tarjeta de Notas Generales de la Sesión */}
+                      {/* Tarjeta Dinámica de Nota del Ejercicio Activo */}
                       <View style={styles.focusNotesCard}>
                         <View style={styles.focusNotesHeader}>
                           <View style={styles.focusNotesIcon}>
-                            <Ionicons name="chatbubble-ellipses-outline" size={13} color={noir.info} />
+                            <Ionicons name="clipboard-outline" size={13} color={noir.info} />
                           </View>
-                          <View style={{ flex: 1, minWidth: 0 }}>
-                            <Text style={styles.focusNotesKicker}>SENSACIONES</Text>
-                            <Text style={styles.focusNotesTitle}>Notas de la sesión</Text>
-                          </View>
-                          <View style={styles.focusNotesSmart}>
-                            <Ionicons name="sparkles" size={8} color={noir.champagne} />
-                            <Text style={styles.focusNotesSmartText}>Smart</Text>
+                          <Text style={styles.focusNotesKicker}>NOTA DEL EJERCICIO</Text>
+                          <View style={styles.focusNotesDynamicBadge}>
+                            <Text style={styles.focusNotesDynamicBadgeText} numberOfLines={1}>
+                              Dinámica · {obtenerGrupoMuscularLegible(ejActivo.nombre)}
+                            </Text>
                           </View>
                         </View>
-                        <TextInput
-                          placeholder="Registra sensaciones, fatiga o notas del entrenamiento..."
-                          placeholderTextColor="rgba(255, 255, 255, 0.26)"
-                          multiline
-                          numberOfLines={2}
-                          value={notasSesion}
-                          onChangeText={cambiarNotasSesion}
-                          inputMode="text"
-                          keyboardType="default"
-                          autoCapitalize="sentences"
-                          autoCorrect={true}
-                          textAlignVertical="top"
-                          style={styles.focusNotesInput}
-                        />
-                        <View style={styles.focusExerciseNotesList}>
-                          <View style={styles.focusExerciseNotesHeader}>
-                            <View style={styles.focusExerciseNotesHeading}>
-                              <Ionicons name="barbell-outline" size={10} color={noir.lavender} />
-                              <Text style={styles.focusExerciseNotesLabel}>NOTAS POR EJERCICIO</Text>
-                            </View>
-                            <View style={styles.focusExerciseNotesCount}>
-                              <Text style={styles.focusExerciseNotesCountText}>
-                                {ejerciciosState.filter((ej) => Boolean(ej.notaEjercicio?.trim())).length}
-                                /{ejerciciosState.length}
-                              </Text>
-                            </View>
-                          </View>
-                          <Text style={styles.focusExerciseNotesHint}>
-                            Toca un ejercicio para ajustar máquina, técnica o sensaciones.
-                          </Text>
-                          <View style={styles.focusExerciseNotesGrid}>
-                            {ejerciciosState.map((ej, idx) => {
-                              const tieneNota = Boolean(ej.notaEjercicio?.trim());
-                              const activo = idx === indexValido;
-                              return (
-                                <Pressable
-                                  key={`nota-ej-${ej.id || idx}`}
-                                  onPress={() => {
-                                    seleccionarEjercicioActivo(idx);
-                                    setModalNotaEjercicio({
-                                      ejIdx: idx,
-                                      nota: ej.notaEjercicio || '',
-                                    });
-                                  }}
-                                  style={({ pressed }) => [
-                                    styles.focusExerciseNoteChip,
-                                    tieneNota && styles.focusExerciseNoteChipConNota,
-                                    activo && styles.focusExerciseNoteChipActivo,
-                                    pressed && { opacity: 0.78 },
+                        <Text style={styles.focusNotesExerciseTitle} numberOfLines={2}>
+                          {parsearEjercicioInfo({ nombre: ejActivo.nombre }).nombreLimpio}
+                        </Text>
+                        <View style={styles.focusNotesInputWrap}>
+                          <TextInput
+                            placeholder="Registra notas, técnica, peso u observaciones para este ejercicio..."
+                            placeholderTextColor="rgba(255, 255, 255, 0.28)"
+                            multiline
+                            numberOfLines={3}
+                            value={ejActivo.notaEjercicio || ''}
+                            onFocus={() => setFocusTeclado(null)}
+                            onChangeText={(texto) => cambiarNotaEjercicioActivo(indexValido, texto)}
+                            editable={!esModoResumen}
+                            inputMode="text"
+                            keyboardType="default"
+                            autoCapitalize="sentences"
+                            autoCorrect={true}
+                            textAlignVertical="top"
+                            style={styles.focusNotesInput}
+                          />
+                        </View>
+                        <View style={styles.focusNotesChipsRow}>
+                          {SENSACIONES_EJERCICIO.map(({ emoji, etiqueta }) => {
+                            const activo = (ejActivo.notaEjercicio || '')
+                              .toLowerCase()
+                              .includes(etiqueta.toLowerCase());
+                            return (
+                              <Pressable
+                                key={etiqueta}
+                                onPress={() => alternarSensacionEjercicio(indexValido, etiqueta)}
+                                disabled={esModoResumen}
+                                style={({ pressed }) => [
+                                  styles.focusNotesChip,
+                                  activo && styles.focusNotesChipActivo,
+                                  pressed && { opacity: 0.78 },
+                                ]}
+                              >
+                                <Text style={styles.focusNotesChipEmoji}>{emoji}</Text>
+                                <Text
+                                  style={[
+                                    styles.focusNotesChipText,
+                                    activo && styles.focusNotesChipTextActivo,
                                   ]}
                                 >
-                                  <View style={styles.focusExerciseNoteChipHead}>
-                                    <View
-                                      style={[
-                                        styles.focusExerciseNoteDot,
-                                        tieneNota && styles.focusExerciseNoteDotOn,
-                                      ]}
-                                    />
-                                    <Text
-                                      style={styles.focusExerciseNoteChipName}
-                                      numberOfLines={1}
-                                    >
-                                      {ej.nombre}
-                                    </Text>
-                                    <Ionicons
-                                      name={tieneNota ? 'create-outline' : 'add'}
-                                      size={11}
-                                      color={tieneNota ? noir.lavender : noir.muted}
-                                    />
-                                  </View>
-                                  <Text
-                                    style={[
-                                      styles.focusExerciseNoteChipText,
-                                      !tieneNota && styles.focusExerciseNoteChipPlaceholder,
-                                    ]}
-                                    numberOfLines={2}
-                                  >
-                                    {tieneNota ? ej.notaEjercicio : 'Añadir nota'}
-                                  </Text>
-                                </Pressable>
-                              );
-                            })}
-                          </View>
+                                  {etiqueta}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
                         </View>
                       </View>
                     </>
@@ -3359,134 +3396,6 @@ export default function EjecutarEntrenamientoModal({
             </View>
           </Pressable>
         </Pressable>
-      </Modal>
-      {/* MODAL NOTA DEL EJERCICIO */}
-      <Modal
-        visible={modalNotaEjercicio !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setModalNotaEjercicio(null)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={{ flex: 1 }}
-        >
-          <Pressable
-            style={styles.noteOverlay}
-            onPress={() => setModalNotaEjercicio(null)}
-          >
-            <Pressable
-              style={styles.noteSheet}
-              onPress={(event) => event.stopPropagation()}
-            >
-              <View style={styles.noteSheetHeader}>
-                <View style={styles.noteSheetIcon}>
-                  <Ionicons
-                    name="barbell-outline"
-                    size={18}
-                    color={noir.lavender}
-                  />
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={styles.noteSheetKicker}>NOTA DEL EJERCICIO</Text>
-                  <Text style={styles.noteSheetTitle} numberOfLines={1}>
-                    {modalNotaEjercicio &&
-                      ejerciciosState[modalNotaEjercicio.ejIdx]?.nombre}
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={() => setModalNotaEjercicio(null)}
-                  style={styles.noteSheetClose}
-                  hitSlop={8}
-                >
-                  <Ionicons name="close" size={18} color={noir.text} />
-                </Pressable>
-              </View>
-              <Text style={styles.noteSheetHint}>
-                Ajustes de máquina, técnica o sensaciones. Se guardará junto a
-                este ejercicio y aparecerá en el resumen de la sesión.
-              </Text>
-              <TextInput
-                placeholder="Ej. Asiento posición 4, polea a la altura del hombro..."
-                placeholderTextColor="rgba(255, 255, 255, 0.26)"
-                multiline
-                numberOfLines={4}
-                value={modalNotaEjercicio?.nota || ''}
-                onChangeText={(val) => {
-                  if (modalNotaEjercicio) {
-                    setModalNotaEjercicio({ ...modalNotaEjercicio, nota: val });
-                  }
-                }}
-                inputMode="text"
-                keyboardType="default"
-                autoCapitalize="sentences"
-                autoCorrect={true}
-                textAlignVertical="top"
-                style={styles.noteSheetInput}
-              />
-              <View style={styles.noteSuggestionHeader}>
-                <Ionicons name="sparkles" size={10} color={noir.champagne} />
-                <Text style={styles.noteSuggestionLabel}>
-                  SUGERENCIAS RÁPIDAS
-                </Text>
-              </View>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.noteSuggestionRow}
-                keyboardShouldPersistTaps="handled"
-              >
-                {SUGERENCIAS_NOTA_EJERCICIO.map((sugerencia) => (
-                  <Pressable
-                    key={sugerencia}
-                    onPress={() => agregarSugerenciaNota(sugerencia)}
-                    style={({ pressed }) => [
-                      styles.noteSuggestionChip,
-                      pressed && { opacity: 0.7 },
-                    ]}
-                  >
-                    <Text style={styles.noteSuggestionChipText}>
-                      + {sugerencia}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-              <View style={styles.noteSheetActions}>
-                <Pressable
-                  onPress={() => setModalNotaEjercicio(null)}
-                  style={styles.noteSheetSecondary}
-                >
-                  <Text style={styles.noteSheetSecondaryText}>Cancelar</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    if (!modalNotaEjercicio) return;
-                    const nota = modalNotaEjercicio.nota.trim();
-                    setEjerciciosState((prev) => {
-                      const next = prev.map((e, i) =>
-                        i === modalNotaEjercicio.ejIdx
-                          ? { ...e, notaEjercicio: nota }
-                          : e
-                      );
-                      guardarDraftAuto(next);
-                      return next;
-                    });
-                    setModalNotaEjercicio(null);
-                    mostrarSnackbar(
-                      nota
-                        ? 'Nota del ejercicio guardada.'
-                        : 'Nota del ejercicio eliminada.'
-                    );
-                  }}
-                  style={styles.noteSheetPrimary}
-                >
-                  <Ionicons name="checkmark" size={14} color="#07110D" />
-                  <Text style={styles.noteSheetPrimaryText}>Guardar nota</Text>
-                </Pressable>
-              </View>
-            </Pressable>
-          </Pressable>
-        </KeyboardAvoidingView>
       </Modal>
       {/* SNACKBAR DESHACER (6 SEGUNDOS) */}
       {snackbar && (

@@ -91,7 +91,8 @@ export default function TablaSeriesFocus({
   onCambiarModoReps,
 }: Props) {
   const [menuSerieIdx, setMenuSerieIdx] = useState<number | null>(null);
-  const [dropdownColumna, setDropdownColumna] = useState<'kg' | 'reps' | 'estado' | null>(null);
+  const [dropdownColumna, setDropdownColumna] = useState<'kg' | 'reps' | 'rir' | 'estado' | null>(null);
+  const [selectorRirSerieIdx, setSelectorRirSerieIdx] = useState<number | null>(null);
 
   const abrirMenu = (idx: number) => {
     vibrarBoton(12);
@@ -168,6 +169,24 @@ export default function TablaSeriesFocus({
     setDropdownColumna(null);
   };
 
+  const aplicarEstadoATodas = (completado: boolean) => {
+    series.forEach((serie, idx) => {
+      onActualizarSerie(idx, {
+        completado,
+        estado: serie.estado === 'no_hecha' ? 'normal' : serie.estado,
+      });
+    });
+    setDropdownColumna(null);
+  };
+
+  const handleToggleCalentamiento = () => {
+    if (menuSerieIdx === null || !serieSeleccionada) return;
+    onActualizarSerie(menuSerieIdx, {
+      tipo: serieSeleccionada.tipo === 'calentamiento' ? 'normal' : 'calentamiento',
+    });
+    cerrarMenu();
+  };
+
   const handleEliminar = () => {
     if (menuSerieIdx === null) return;
     onEliminarSerie(menuSerieIdx);
@@ -177,9 +196,9 @@ export default function TablaSeriesFocus({
   // ── Helpers para etiquetas de modo ───────────────────────────────────────────
   const labelModoKg: Record<TipoCarga, string> = {
     kg: 'KG',
-    placas: 'Placas',
-    discos_barra: 'Discos B.',
-    discos_maquina: 'Discos M.',
+    placas: 'PLACAS',
+    discos_barra: 'DISCOS',
+    discos_maquina: 'DISCOS',
   };
   const labelModoCargaCorta: Record<TipoCarga, string> = {
     kg: 'KG',
@@ -189,40 +208,58 @@ export default function TablaSeriesFocus({
   };
   const labelModoReps: Record<'reps' | 'rango', string> = {
     reps: 'REPS',
-    rango: 'Rango',
+    rango: 'RANGO',
   };
 
-  const renderEstadoHeader = () => {
-    if (!serieEstado) return <View style={styles.colCheckHeader} />;
+  const toggleDropdown = (col: 'kg' | 'reps' | 'rir' | 'estado') => {
+    vibrarBoton(8);
+    setSelectorRirSerieIdx(null);
+    setDropdownColumna((prev) => (prev === col ? null : col));
+  };
+
+  const seleccionarRirFila = (sIdx: number, opcion: { fallo?: boolean; rir?: string }) => {
+    vibrarBoton(10);
+    if (opcion.fallo) {
+      onActualizarSerie(sIdx, {
+        estado: 'fallo',
+        tipo: 'fallo',
+        rir: '0',
+      });
+    } else {
+      onActualizarSerie(sIdx, {
+        estado: 'normal',
+        tipo: series[sIdx]?.tipo === 'calentamiento' ? 'calentamiento' : 'normal',
+        rir: opcion.rir ?? '',
+      });
+    }
+    setSelectorRirSerieIdx(null);
+  };
+
+  const esModoFalloActivo = serieEstado?.estado === 'fallo';
+
+  const renderEstadoHeader = (compacto = false) => {
     const activo = dropdownColumna === 'estado';
-    const esFallo = serieEstado.estado === 'fallo';
-    const esNoHecha = serieEstado.estado === 'no_hecha';
     return (
       <Pressable
-        style={[styles.colCheckHeader, styles.estadoHeaderBtn, activo && styles.estadoHeaderBtnActivo]}
-        onPress={() => setDropdownColumna(activo ? null : 'estado')}
+        style={[
+          compacto ? styles.colEstadoUni : styles.colEstadoHeader,
+          styles.headerColBtnStack,
+          activo && styles.headerColBtnActivo,
+        ]}
+        onPress={() => toggleDropdown('estado')}
         hitSlop={4}
         accessibilityRole="button"
-        accessibilityLabel={`Estado de la serie ${serieEstado.setNum}: ${esFallo ? 'fallo' : esNoHecha ? 'no hecha' : 'normal'}`}
+        accessibilityLabel="Opciones de estado de las series"
       >
-        <Ionicons
-          name={
-            esFallo
-              ? 'flame'
-              : esNoHecha
-              ? 'remove-circle-outline'
-              : serieEstado.completado
-              ? 'checkmark-circle'
-              : 'ellipse-outline'
-          }
-          size={12}
-          color={esFallo ? noir.champagne : esNoHecha ? noir.muted : serieEstado.completado ? noir.mint : 'rgba(255,255,255,0.5)'}
-        />
-        <Ionicons
-          name={activo ? 'chevron-up' : 'chevron-down'}
-          size={7}
-          color={esFallo ? noir.champagne : esNoHecha ? noir.muted : 'rgba(255,255,255,0.4)'}
-        />
+        <View style={styles.headerColTop}>
+          <Text style={[styles.headerCol, activo && styles.headerColTextActivo]}>ESTADO</Text>
+          <Ionicons
+            name={activo ? 'chevron-up' : 'chevron-down'}
+            size={8}
+            color={activo ? noir.mint : 'rgba(255,255,255,0.42)'}
+          />
+        </View>
+        <Text style={styles.headerColSub}>✓ / ✕</Text>
       </Pressable>
     );
   };
@@ -234,7 +271,6 @@ export default function TablaSeriesFocus({
         <View style={styles.tableHead}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.tableKicker}>REGISTRO DE SERIES</Text>
-            <Text style={styles.tableTitle}>Hoy</Text>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             {onToggleUnilateral && (
@@ -250,18 +286,31 @@ export default function TablaSeriesFocus({
               >
                 <Ionicons
                   name={esUnilateral ? 'hand-left-outline' : 'body-outline'}
-                  size={9}
-                  color={esUnilateral ? noir.mint : 'rgba(255, 255, 255, 0.45)'}
+                  size={10}
+                  color={esUnilateral ? noir.mint : 'rgba(255, 255, 255, 0.48)'}
                 />
                 <Text style={[styles.unilateralToggleText, esUnilateral && styles.unilateralToggleTextActive]}>
                   {esUnilateral ? 'Unilateral D/I' : 'Bilateral'}
                 </Text>
               </Pressable>
             )}
-            <View style={styles.tableMetaPill}>
-              <Ionicons name="layers-outline" size={9} color={noir.lavender} />
-              <Text style={styles.tableMetaText}>{series.length} planificadas</Text>
-            </View>
+            {onConfigurarCarga && (resumenEquipo || modoKg !== 'kg') && (
+              <Pressable
+                onPress={() => {
+                  vibrarBoton(10);
+                  onConfigurarCarga();
+                }}
+                style={styles.tableMetaPill}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel="Configurar equipo de carga"
+              >
+                <Ionicons name="options-outline" size={9} color={noir.lavender} />
+                <Text style={styles.tableMetaText} numberOfLines={1}>
+                  {resumenEquipo || labelModoKg[modoKg]}
+                </Text>
+              </Pressable>
+            )}
           </View>
         </View>
 
@@ -269,72 +318,80 @@ export default function TablaSeriesFocus({
         {esUnilateral ? (
           <View style={styles.headerRow}>
             <Text style={[styles.headerCol, styles.colSet]}>SET</Text>
-            <Text style={[styles.headerCol, styles.colPrevia]}>PREVIA</Text>
+            <Text style={[styles.headerCol, styles.colPreviaUni]}>PREVIA</Text>
             <Pressable
-              style={[styles.colInput, styles.headerColBtn, modoKg !== 'kg' && styles.headerColBtnActivo]}
-              onPress={() => setDropdownColumna(dropdownColumna === 'kg' ? null : 'kg')}
+              style={[styles.colInput, styles.headerColBtnStack, modoKg !== 'kg' && styles.headerColBtnActivo]}
+              onPress={() => toggleDropdown('kg')}
               hitSlop={4}
               accessibilityRole="button"
               accessibilityLabel="Cambiar modo de carga"
             >
-              <Text style={[styles.headerCol, modoKg !== 'kg' && styles.headerColTextActivo]}>
-                {labelModoCargaCorta[modoKg]}-D
-              </Text>
-              <Ionicons
-                name={dropdownColumna === 'kg' ? 'chevron-up' : 'chevron-down'}
-                size={8}
-                color={modoKg !== 'kg' ? noir.mint : 'rgba(255,255,255,0.4)'}
-              />
+              <View style={styles.headerColTop}>
+                <Text style={[styles.headerCol, modoKg !== 'kg' && styles.headerColTextActivo]}>
+                  {labelModoCargaCorta[modoKg]}-D
+                </Text>
+                <Ionicons
+                  name={dropdownColumna === 'kg' ? 'chevron-up' : 'chevron-down'}
+                  size={8}
+                  color={modoKg !== 'kg' ? noir.mint : 'rgba(255,255,255,0.4)'}
+                />
+              </View>
             </Pressable>
             <Pressable
-              style={[styles.colInput, styles.headerColBtn, modoReps !== 'reps' && styles.headerColBtnActivo]}
-              onPress={() => setDropdownColumna(dropdownColumna === 'reps' ? null : 'reps')}
+              style={[styles.colInput, styles.headerColBtnStack, modoReps !== 'reps' && styles.headerColBtnActivo]}
+              onPress={() => toggleDropdown('reps')}
               hitSlop={4}
               accessibilityRole="button"
               accessibilityLabel="Cambiar modo de repeticiones"
             >
-              <Text style={[styles.headerCol, modoReps !== 'reps' && styles.headerColTextActivo]}>
-                {modoReps === 'rango' ? 'RGO' : 'R'}-D
-              </Text>
-              <Ionicons
-                name={dropdownColumna === 'reps' ? 'chevron-up' : 'chevron-down'}
-                size={8}
-                color={modoReps !== 'reps' ? noir.mint : 'rgba(255,255,255,0.4)'}
-              />
+              <View style={styles.headerColTop}>
+                <Text style={[styles.headerCol, modoReps !== 'reps' && styles.headerColTextActivo]}>
+                  {modoReps === 'rango' ? 'RGO' : 'R'}-D
+                </Text>
+                <Ionicons
+                  name={dropdownColumna === 'reps' ? 'chevron-up' : 'chevron-down'}
+                  size={8}
+                  color={modoReps !== 'reps' ? noir.mint : 'rgba(255,255,255,0.4)'}
+                />
+              </View>
             </Pressable>
             <Pressable
-              style={[styles.colInput, styles.headerColBtn, modoKg !== 'kg' && styles.headerColBtnActivo]}
-              onPress={() => setDropdownColumna(dropdownColumna === 'kg' ? null : 'kg')}
+              style={[styles.colInput, styles.headerColBtnStack, modoKg !== 'kg' && styles.headerColBtnActivo]}
+              onPress={() => toggleDropdown('kg')}
               hitSlop={4}
               accessibilityRole="button"
               accessibilityLabel="Cambiar modo de carga"
             >
-              <Text style={[styles.headerCol, modoKg !== 'kg' && styles.headerColTextActivo]}>
-                {labelModoCargaCorta[modoKg]}-I
-              </Text>
-              <Ionicons
-                name={dropdownColumna === 'kg' ? 'chevron-up' : 'chevron-down'}
-                size={8}
-                color={modoKg !== 'kg' ? noir.mint : 'rgba(255,255,255,0.4)'}
-              />
+              <View style={styles.headerColTop}>
+                <Text style={[styles.headerCol, modoKg !== 'kg' && styles.headerColTextActivo]}>
+                  {labelModoCargaCorta[modoKg]}-I
+                </Text>
+                <Ionicons
+                  name={dropdownColumna === 'kg' ? 'chevron-up' : 'chevron-down'}
+                  size={8}
+                  color={modoKg !== 'kg' ? noir.mint : 'rgba(255,255,255,0.4)'}
+                />
+              </View>
             </Pressable>
             <Pressable
-              style={[styles.colInput, styles.headerColBtn, modoReps !== 'reps' && styles.headerColBtnActivo]}
-              onPress={() => setDropdownColumna(dropdownColumna === 'reps' ? null : 'reps')}
+              style={[styles.colInput, styles.headerColBtnStack, modoReps !== 'reps' && styles.headerColBtnActivo]}
+              onPress={() => toggleDropdown('reps')}
               hitSlop={4}
               accessibilityRole="button"
               accessibilityLabel="Cambiar modo de repeticiones"
             >
-              <Text style={[styles.headerCol, modoReps !== 'reps' && styles.headerColTextActivo]}>
-                {modoReps === 'rango' ? 'RGO' : 'R'}-I
-              </Text>
-              <Ionicons
-                name={dropdownColumna === 'reps' ? 'chevron-up' : 'chevron-down'}
-                size={8}
-                color={modoReps !== 'reps' ? noir.mint : 'rgba(255,255,255,0.4)'}
-              />
+              <View style={styles.headerColTop}>
+                <Text style={[styles.headerCol, modoReps !== 'reps' && styles.headerColTextActivo]}>
+                  {modoReps === 'rango' ? 'RGO' : 'R'}-I
+                </Text>
+                <Ionicons
+                  name={dropdownColumna === 'reps' ? 'chevron-up' : 'chevron-down'}
+                  size={8}
+                  color={modoReps !== 'reps' ? noir.mint : 'rgba(255,255,255,0.4)'}
+                />
+              </View>
             </Pressable>
-            {renderEstadoHeader()}
+            {renderEstadoHeader(true)}
             <View style={styles.colMenuHeader} />
           </View>
         ) : (
@@ -342,44 +399,70 @@ export default function TablaSeriesFocus({
             <Text style={[styles.headerCol, styles.colSet]}>SET</Text>
             <Text style={[styles.headerCol, styles.colPrevia]}>PREVIA</Text>
 
-            {/* KG column header — dropdown picker */}
+            {/* KG / Placas column header */}
             <Pressable
-              style={[styles.colInput, styles.headerColBtn, modoKg !== 'kg' && styles.headerColBtnActivo]}
-              onPress={() => setDropdownColumna(dropdownColumna === 'kg' ? null : 'kg')}
+              style={[styles.colInput, styles.headerColBtnStack, modoKg !== 'kg' && styles.headerColBtnActivo]}
+              onPress={() => toggleDropdown('kg')}
               hitSlop={4}
               accessibilityRole="button"
-              accessibilityLabel="Cambiar modo de carga"
+              accessibilityLabel="Cambiar entre kilogramos y placas"
             >
-              <Text style={[styles.headerCol, modoKg !== 'kg' && styles.headerColTextActivo]}>
-                {labelModoKg[modoKg]}
-              </Text>
-              <Ionicons
-                name={dropdownColumna === 'kg' ? 'chevron-up' : 'chevron-down'}
-                size={8}
-                color={modoKg !== 'kg' ? noir.mint : 'rgba(255,255,255,0.4)'}
-              />
+              <View style={styles.headerColTop}>
+                <Text style={[styles.headerCol, modoKg !== 'kg' && styles.headerColTextActivo]}>
+                  {labelModoKg[modoKg]}
+                </Text>
+                <Ionicons
+                  name={dropdownColumna === 'kg' ? 'chevron-up' : 'chevron-down'}
+                  size={8}
+                  color={modoKg !== 'kg' ? noir.mint : 'rgba(255,255,255,0.42)'}
+                />
+              </View>
+              <Text style={styles.headerColSub}>kg / placas</Text>
             </Pressable>
 
-            {/* REPS column header — dropdown picker */}
+            {/* REPS / Rango objetivo column header */}
             <Pressable
-              style={[styles.colInput, styles.headerColBtn, modoReps !== 'reps' && styles.headerColBtnActivo]}
-              onPress={() => setDropdownColumna(dropdownColumna === 'reps' ? null : 'reps')}
+              style={[styles.colInput, styles.headerColBtnStack, modoReps !== 'reps' && styles.headerColBtnActivo]}
+              onPress={() => toggleDropdown('reps')}
               hitSlop={4}
               accessibilityRole="button"
-              accessibilityLabel="Cambiar modo de repeticiones"
+              accessibilityLabel="Cambiar entre repeticiones y rango objetivo"
             >
-              <Text style={[styles.headerCol, modoReps !== 'reps' && styles.headerColTextActivo]}>
-                {labelModoReps[modoReps]}
-              </Text>
-              <Ionicons
-                name={dropdownColumna === 'reps' ? 'chevron-up' : 'chevron-down'}
-                size={8}
-                color={modoReps !== 'reps' ? noir.mint : 'rgba(255,255,255,0.4)'}
-              />
+              <View style={styles.headerColTop}>
+                <Text style={[styles.headerCol, modoReps !== 'reps' && styles.headerColTextActivo]}>
+                  {labelModoReps[modoReps]}
+                </Text>
+                <Ionicons
+                  name={dropdownColumna === 'reps' ? 'chevron-up' : 'chevron-down'}
+                  size={8}
+                  color={modoReps !== 'reps' ? noir.mint : 'rgba(255,255,255,0.42)'}
+                />
+              </View>
+              <Text style={styles.headerColSub}>reps / rango</Text>
             </Pressable>
 
-            <Text style={[styles.headerCol, styles.colRir]}>RIR</Text>
-            {renderEstadoHeader()}
+            {/* RIR / Fallo column header */}
+            <Pressable
+              style={[styles.colRirHeader, styles.headerColBtnStack, dropdownColumna === 'rir' && styles.headerColBtnActivo]}
+              onPress={() => toggleDropdown('rir')}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel="Cambiar modo RIR o fallo muscular"
+            >
+              <View style={styles.headerColTop}>
+                <Text style={[styles.headerCol, esModoFalloActivo && styles.headerColTextActivo]}>
+                  RIR
+                </Text>
+                <Ionicons
+                  name={dropdownColumna === 'rir' ? 'chevron-up' : 'chevron-down'}
+                  size={8}
+                  color={dropdownColumna === 'rir' ? noir.mint : 'rgba(255,255,255,0.42)'}
+                />
+              </View>
+              <Text style={styles.headerColSub}>rir / fallo</Text>
+            </Pressable>
+
+            {renderEstadoHeader(false)}
             <View style={styles.colMenuHeader} />
           </View>
         )}
@@ -388,10 +471,8 @@ export default function TablaSeriesFocus({
         {dropdownColumna === 'kg' && (
           <View style={styles.colDropdown}>
             {([
-              { tipo: 'kg' as TipoCarga, label: 'Kilogramos', sub: 'Entrada directa en kg' },
-              { tipo: 'placas' as TipoCarga, label: 'Placas', sub: 'Calcula el total con el kg por placa' },
-              { tipo: 'discos_barra' as TipoCarga, label: 'Discos · barra', sub: 'Muestra discos de cada lado' },
-              { tipo: 'discos_maquina' as TipoCarga, label: 'Discos · máquina', sub: 'Selector de discos para máquina' },
+              { tipo: 'kg' as TipoCarga, label: 'kg', sub: 'Entrada directa en kilogramos' },
+              { tipo: 'placas' as TipoCarga, label: 'placas', sub: 'Registro por placas (calcula equivalencia en kg)' },
             ] as const).map(({ tipo, label, sub }) => (
               <Pressable
                 key={tipo}
@@ -422,9 +503,9 @@ export default function TablaSeriesFocus({
                 >
                   <Ionicons name="options-outline" size={15} color={noir.info} />
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.colDropdownItemText}>Configurar equipo</Text>
+                    <Text style={styles.colDropdownItemText}>Configurar equivalencia de placas</Text>
                     <Text style={styles.colDropdownItemSub}>
-                      {resumenEquipo || 'Barra, base, placas y discos disponibles'}
+                      {resumenEquipo || 'Define el peso por placa o equipo de máquina'}
                     </Text>
                   </View>
                   <Ionicons name="chevron-forward" size={13} color={noir.muted} />
@@ -437,8 +518,8 @@ export default function TablaSeriesFocus({
         {dropdownColumna === 'reps' && (
           <View style={styles.colDropdown}>
             {([
-              { modo: 'reps' as const, label: 'Repeticiones', sub: 'Número entero de reps realizadas' },
-              { modo: 'rango' as const, label: 'Rango objetivo', sub: 'Ej. 8-12 · define el rango antes de empezar' },
+              { modo: 'reps' as const, label: 'reps', sub: 'Número de repeticiones realizadas' },
+              { modo: 'rango' as const, label: 'rango objetivo', sub: 'Ej. 8–12 · define mínimo y máximo objetivo' },
             ]).map(({ modo, label, sub }) => (
               <Pressable
                 key={modo}
@@ -459,47 +540,40 @@ export default function TablaSeriesFocus({
           </View>
         )}
 
-        {dropdownColumna === 'estado' && serieEstado && (
+        {dropdownColumna === 'rir' && serieEstado && indiceEstado !== null && (
           <View style={styles.colDropdown}>
             <View style={styles.estadoDropdownHead}>
               <Text style={styles.estadoDropdownTitle}>
-                ESTADO · SERIE {String(serieEstado.setNum).padStart(2, '0')}
+                RIR / FALLO · SERIE {String(serieEstado.setNum).padStart(2, '0')}
               </Text>
               <Text style={styles.estadoDropdownSub}>
-                {serieEstado.estado === 'fallo'
-                  ? 'Fallo muscular'
-                  : serieEstado.estado === 'no_hecha'
-                  ? 'No hecha'
-                  : serieEstado.completado
-                  ? 'Completada'
-                  : 'Pendiente'}
+                El fallo muscular pertenece a la escala RIR (RIR 0)
               </Text>
             </View>
             <Pressable
               style={[
                 styles.colDropdownItem,
-                serieEstado.estado === 'no_hecha' && styles.colDropdownItemActivoNoHecha,
+                serieEstado.estado !== 'fallo' && styles.colDropdownItemActivo,
               ]}
               onPress={() => {
                 vibrarBoton(10);
-                if (serieEstado.estado === 'no_hecha') {
-                  aplicarEstadoSerie({ estado: 'normal', completado: true });
-                } else {
-                  aplicarEstadoSerie({ estado: 'no_hecha', completado: false });
-                }
+                onActualizarSerie(indiceEstado, {
+                  estado: 'normal',
+                  tipo: serieEstado.tipo === 'calentamiento' ? 'calentamiento' : 'normal',
+                });
+                setDropdownColumna(null);
+                onFocusCampo(indiceEstado, 'rir');
               }}
             >
               <View style={{ flex: 1 }}>
-                <Text style={[styles.colDropdownItemText, serieEstado.estado === 'no_hecha' && styles.colDropdownItemTextActivo]}>
-                  {serieEstado.estado === 'no_hecha' ? 'Marcar como hecha' : 'Marcar como no hecha'}
+                <Text style={[styles.colDropdownItemText, serieEstado.estado !== 'fallo' && styles.colDropdownItemTextActivo]}>
+                  rir
                 </Text>
                 <Text style={styles.colDropdownItemSub}>
-                  {serieEstado.estado === 'no_hecha'
-                    ? 'Vuelve a contar en el entrenamiento'
-                    : 'No suma al entrenamiento; puedes cambiarlo después'}
+                  Repeticiones en reserva (ej. 1, 1-2, 2, 3)
                 </Text>
               </View>
-              {serieEstado.estado === 'no_hecha' && (
+              {serieEstado.estado !== 'fallo' && (
                 <Ionicons name="checkmark" size={14} color={noir.mint} />
               )}
             </Pressable>
@@ -510,25 +584,104 @@ export default function TablaSeriesFocus({
               ]}
               onPress={() => {
                 vibrarBoton(10);
-                if (serieEstado.estado === 'fallo') {
-                  aplicarEstadoSerie({ estado: 'normal', completado: false, rir: '' });
-                } else {
-                  aplicarEstadoSerie({ estado: 'fallo', completado: true, rir: '0' });
-                }
+                aplicarEstadoSerie({ estado: 'fallo', tipo: 'fallo', rir: '0' });
               }}
             >
               <View style={{ flex: 1 }}>
                 <Text style={[styles.colDropdownItemText, serieEstado.estado === 'fallo' && styles.colDropdownItemTextActivo]}>
-                  {serieEstado.estado === 'fallo' ? 'Quitar fallo muscular' : 'Marcar como fallo muscular'}
+                  fallo
                 </Text>
                 <Text style={styles.colDropdownItemSub}>
-                  Cuenta como completada y fija RIR en 0
+                  Llevar la serie al fallo muscular (RIR 0)
                 </Text>
               </View>
               {serieEstado.estado === 'fallo' && (
                 <Ionicons name="checkmark" size={14} color={noir.champagne} />
               )}
             </Pressable>
+          </View>
+        )}
+
+        {dropdownColumna === 'estado' && serieEstado && (
+          <View style={styles.colDropdown}>
+            <View style={styles.estadoDropdownHead}>
+              <Text style={styles.estadoDropdownTitle}>
+                ESTADO · SERIE {String(serieEstado.setNum).padStart(2, '0')}
+              </Text>
+              <Text style={styles.estadoDropdownSub}>
+                {serieEstado.completado ? 'Completada (✓)' : 'Pendiente (✕)'}
+              </Text>
+            </View>
+            <Pressable
+              style={[
+                styles.colDropdownItem,
+                serieEstado.completado && styles.colDropdownItemActivo,
+              ]}
+              onPress={() => {
+                vibrarBoton(10);
+                aplicarEstadoSerie({
+                  completado: true,
+                  estado: serieEstado.estado === 'no_hecha' ? 'normal' : serieEstado.estado,
+                });
+              }}
+            >
+              <Ionicons name="checkmark-circle" size={15} color={noir.mint} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.colDropdownItemText, serieEstado.completado && styles.colDropdownItemTextActivo]}>
+                  Completada (✓)
+                </Text>
+                <Text style={styles.colDropdownItemSub}>
+                  Registra la serie como realizada en la sesión
+                </Text>
+              </View>
+              {serieEstado.completado && (
+                <Ionicons name="checkmark" size={14} color={noir.mint} />
+              )}
+            </Pressable>
+            <Pressable
+              style={[
+                styles.colDropdownItem,
+                !serieEstado.completado && styles.colDropdownItemActivo,
+              ]}
+              onPress={() => {
+                vibrarBoton(10);
+                aplicarEstadoSerie({
+                  completado: false,
+                  estado: serieEstado.estado === 'no_hecha' ? 'normal' : serieEstado.estado,
+                });
+              }}
+            >
+              <Ionicons name="close-circle" size={15} color="#F87171" />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.colDropdownItemText, !serieEstado.completado && styles.colDropdownItemTextActivo]}>
+                  Pendiente (✕)
+                </Text>
+                <Text style={styles.colDropdownItemSub}>
+                  Mantiene la serie abierta para completarla después
+                </Text>
+              </View>
+              {!serieEstado.completado && (
+                <Ionicons name="checkmark" size={14} color={noir.mint} />
+              )}
+            </Pressable>
+            {series.length > 1 && (
+              <>
+                <View style={styles.colDropdownDivider} />
+                <Pressable
+                  style={styles.colDropdownItem}
+                  onPress={() => {
+                    vibrarBoton(10);
+                    aplicarEstadoATodas(true);
+                  }}
+                >
+                  <Ionicons name="checkmark-done" size={15} color={noir.info} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.colDropdownItemText}>Completar todas las series</Text>
+                    <Text style={styles.colDropdownItemSub}>Marca ✓ en todas las filas del ejercicio</Text>
+                  </View>
+                </Pressable>
+              </>
+            )}
           </View>
         )}
 
@@ -548,13 +701,21 @@ export default function TablaSeriesFocus({
             const detalleCarga = formatearDetalleCarga(s.carga);
             const detalleCargaI = formatearDetalleCarga(s.cargaI);
             const mostrarDetalleCarga = Boolean(detalleCarga || detalleCargaI);
-            const rangoVisible = modoReps === 'rango' && s.repsMin && s.repsMax
-              ? `${s.repsMin}${s.repsMin === s.repsMax ? '' : `–${s.repsMax}`}`
+            const objetivoVisible = s.repsMin
+              ? `${s.repsMin}${s.repsMax && s.repsMax !== s.repsMin ? `–${s.repsMax}` : ''}`
               : '';
-            const estadoReps = rangoVisible
+            const rangoVisible = modoReps === 'rango' && objetivoVisible ? objetivoVisible : '';
+            const estadoReps = objetivoVisible
               ? estadoRangoRepeticiones(s.reps || repsIDisplay || '', s.repsMin, s.repsMax)
               : null;
             const repsSobreObjetivo = estadoReps === 'sobre' && s.estado !== 'fallo';
+            const esFallo = s.estado === 'fallo';
+            const rirLabel = esFallo
+              ? 'Fallo'
+              : s.rir !== undefined && s.rir !== ''
+              ? `RIR ${s.rir}`
+              : 'RIR —';
+            const selectorRirAbierto = selectorRirSerieIdx === sIdx;
 
             // Valores lado izquierdo: si están vacíos se muestra el mismo valor que el lado derecho
             const pesoIDisplay = s.pesoI !== undefined && s.pesoI !== '' ? s.pesoI : s.peso;
@@ -579,10 +740,9 @@ export default function TablaSeriesFocus({
                   ref={filaEnfocada && focusCampoActivo?.dropIdx === undefined ? registrarNodoFoco : undefined}
                   style={[
                     styles.serieRow,
-                    esObjetivo && styles.serieRowObjetivo,
-                    filaEnfocada && styles.serieRowFocus,
+                    esObjetivo && !s.completado && styles.serieRowObjetivo,
+                    filaEnfocada && !s.completado && styles.serieRowFocus,
                     s.completado && styles.serieRowCompletada,
-                    s.estado === 'fallo' && styles.serieRowFallo,
                     s.estado === 'no_hecha' && styles.serieRowNoHecha,
                   ]}
                 >
@@ -613,9 +773,18 @@ export default function TablaSeriesFocus({
                   </Pressable>
 
                   {/* CARGA PREVIA */}
-                  <Text style={styles.colPreviaText} numberOfLines={1}>
-                    {s.previa || '—'}
-                  </Text>
+                  <View style={esUnilateral ? styles.colPreviaUniBox : styles.colPreviaBox}>
+                    {s.previa ? (
+                      <>
+                        <Text style={styles.colPreviaText} numberOfLines={1}>
+                          {s.previa}
+                        </Text>
+                        {!esUnilateral && <Text style={styles.colPreviaSub}>—</Text>}
+                      </>
+                    ) : (
+                      <Text style={styles.colPreviaEmpty}>—</Text>
+                    )}
+                  </View>
 
                   {esUnilateral ? (
                     // Modo Unilateral: KG-D, REPS-D, KG-I, REPS-I
@@ -671,9 +840,9 @@ export default function TablaSeriesFocus({
                       </Pressable>
                     </>
                   ) : (
-                    // Modo Bilateral: KG, REPS, RIR
+                    // Modo Bilateral: KG, REPS (+ Objetivo), RIR/Fallo
                     <>
-                      {/* INPUT KG */}
+                      {/* INPUT KG / PLACAS */}
                       <Pressable
                         onPress={() => onFocusCampo(sIdx, 'kg')}
                         style={[styles.inputBox, esFocusKg && styles.inputBoxActivo]}
@@ -689,91 +858,152 @@ export default function TablaSeriesFocus({
                         </Text>
                       </Pressable>
 
-                      {/* INPUT REPS + PARCIALES INTERACTIVO */}
-                      <View
-                        style={[
-                          styles.inputBox,
-                          styles.inputBoxRepsGroup,
-                          (esFocusReps || esFocusParciales) && styles.inputBoxActivo,
-                          esFocusParciales && styles.inputBoxParcialesActivo,
-                        ]}
-                      >
-                        <Pressable
-                          onPress={() => onFocusCampo(sIdx, 'reps')}
-                          style={styles.repsTouchArea}
-                          hitSlop={2}
+                      {/* INPUT REPS + OBJETIVO */}
+                      <View style={styles.repsColWrap}>
+                        <View
+                          style={[
+                            styles.inputBox,
+                            styles.inputBoxRepsGroup,
+                            (esFocusReps || esFocusParciales) && styles.inputBoxActivo,
+                            esFocusParciales && styles.inputBoxParcialesActivo,
+                          ]}
                         >
+                          <Pressable
+                            onPress={() => onFocusCampo(sIdx, 'reps')}
+                            style={styles.repsTouchArea}
+                            hitSlop={2}
+                          >
+                            <Text
+                              style={[
+                                styles.inputText,
+                                !s.reps && styles.inputPlaceholder,
+                                esFocusReps && styles.inputTextActivo,
+                                estadoReps === 'en_rango' && styles.repsEnRango,
+                                estadoReps === 'bajo' && styles.repsBajoRango,
+                                repsSobreObjetivo && styles.repsSobreRango,
+                              ]}
+                            >
+                              {s.reps || rangoVisible || '0'}
+                            </Text>
+                          </Pressable>
+
+                          {tieneParciales && (
+                            <Pressable
+                              onPress={() => onFocusCampo(sIdx, 'parciales')}
+                              style={({ pressed }) => [
+                                styles.parcialesBadgeTouch,
+                                esFocusParciales && styles.parcialesBadgeTouchActivo,
+                                pressed && { opacity: 0.7 },
+                              ]}
+                              hitSlop={5}
+                            >
+                              <Text
+                                style={[
+                                  styles.parcialesTag,
+                                  esFocusParciales && styles.parcialesTagActivo,
+                                ]}
+                              >
+                                +{s.repsParciales}p
+                              </Text>
+                            </Pressable>
+                          )}
+                        </View>
+                        {Boolean(objetivoVisible) && (
                           <Text
                             style={[
-                              styles.inputText,
-                              !s.reps && styles.inputPlaceholder,
-                              esFocusReps && styles.inputTextActivo,
+                              styles.repsObjetivoSub,
                               estadoReps === 'en_rango' && styles.repsEnRango,
                               estadoReps === 'bajo' && styles.repsBajoRango,
                               repsSobreObjetivo && styles.repsSobreRango,
                             ]}
+                            numberOfLines={1}
                           >
-                            {s.reps || rangoVisible || '0'}
+                            Objetivo: {objetivoVisible}
                           </Text>
-                        </Pressable>
-
-                        {tieneParciales && (
-                          <Pressable
-                            onPress={() => onFocusCampo(sIdx, 'parciales')}
-                            style={({ pressed }) => [
-                              styles.parcialesBadgeTouch,
-                              esFocusParciales && styles.parcialesBadgeTouchActivo,
-                              pressed && { opacity: 0.7 },
-                            ]}
-                            hitSlop={5}
-                          >
-                            <Text
-                              style={[
-                                styles.parcialesTag,
-                                esFocusParciales && styles.parcialesTagActivo,
-                              ]}
-                            >
-                              +{s.repsParciales}p
-                            </Text>
-                          </Pressable>
                         )}
                       </View>
 
-                      {/* INPUT RIR */}
+                      {/* PILL RIR / FALLO DESPLEGABLE POR SERIE */}
                       <Pressable
-                        onPress={() => onFocusCampo(sIdx, 'rir')}
-                        style={[styles.rirBox, esFocusRir && styles.rirBoxActivo]}
+                        onPress={() => {
+                          vibrarBoton(10);
+                          setDropdownColumna(null);
+                          setSelectorRirSerieIdx((prev) => (prev === sIdx ? null : sIdx));
+                        }}
+                        style={[
+                          styles.rirPillBtn,
+                          (esFocusRir || selectorRirAbierto) && styles.rirBoxActivo,
+                          esFallo && styles.rirPillBtnFallo,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Seleccionar RIR o fallo para serie ${s.setNum}`}
                       >
                         <Text
                           style={[
-                            styles.rirText,
-                            !s.rir && styles.rirPlaceholder,
-                            esFocusRir && styles.rirTextActivo,
+                            styles.rirPillText,
+                            !s.rir && !esFallo && styles.rirPlaceholder,
+                            (esFocusRir || selectorRirAbierto) && styles.rirTextActivo,
+                            esFallo && styles.rirPillTextFallo,
                           ]}
+                          numberOfLines={1}
                         >
-                          {s.rir !== undefined && s.rir !== '' ? s.rir : '—'}
+                          {rirLabel}
                         </Text>
+                        <Ionicons
+                          name={selectorRirAbierto ? 'chevron-up' : 'chevron-down'}
+                          size={10}
+                          color={esFallo ? noir.champagne : 'rgba(255, 255, 255, 0.55)'}
+                        />
                       </Pressable>
                     </>
                   )}
 
-                  {/* BOTÓN CHECK COMPLETADO */}
-                  <Pressable
-                    onPress={() => onToggleCompletado(sIdx)}
-                    style={[
-                      styles.checkButton,
-                      s.completado && styles.checkButtonActive,
-                    ]}
-                    hitSlop={6}
-                  >
-                    <Ionicons
-                      name={s.estado === 'no_hecha' ? 'refresh-outline' : s.completado ? 'checkmark' : 'checkmark-outline'}
-                      size={15}
-                      color={s.completado ? '#06120D' : 'rgba(255, 255, 255, 0.4)'}
-                    />
-                  </Pressable>
+                  {/* BOTONES ESTADO ✓ / ✕ */}
+                  <View style={esUnilateral ? styles.estadoActionsUni : styles.estadoActions}>
+                    <Pressable
+                      onPress={() => {
+                        vibrarBoton(12);
+                        onToggleCompletado(sIdx);
+                      }}
+                      style={[
+                        styles.estadoBtn,
+                        s.completado ? styles.estadoBtnDoneActive : styles.estadoBtnDoneIdle,
+                      ]}
+                      hitSlop={4}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Marcar serie ${s.setNum} como completada`}
+                    >
+                      <Ionicons
+                        name="checkmark"
+                        size={13}
+                        color={s.completado ? '#FFFFFF' : 'rgba(63, 242, 176, 0.72)'}
+                      />
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        vibrarBoton(10);
+                        onActualizarSerie(sIdx, {
+                          completado: false,
+                          estado: s.estado === 'no_hecha' ? 'normal' : s.estado,
+                        });
+                      }}
+                      style={[
+                        styles.estadoBtn,
+                        !s.completado ? styles.estadoBtnPendActive : styles.estadoBtnPendIdle,
+                      ]}
+                      hitSlop={4}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Marcar serie ${s.setNum} como pendiente`}
+                    >
+                      <Ionicons
+                        name="close"
+                        size={13}
+                        color={!s.completado ? '#FFFFFF' : 'rgba(248, 113, 113, 0.6)'}
+                      />
+                    </Pressable>
+                  </View>
 
-                  {/* BOTÓN MENÜ ⋯ */}
+                  {/* BOTÓN MENÚ ⋯ */}
                   <Pressable
                     onPress={() => abrirMenu(sIdx)}
                     style={styles.menuButton}
@@ -781,20 +1011,103 @@ export default function TablaSeriesFocus({
                   >
                     <Ionicons
                       name="ellipsis-horizontal"
-                      size={15}
-                      color="rgba(255, 255, 255, 0.45)"
+                      size={14}
+                      color="rgba(255, 255, 255, 0.48)"
                     />
                   </Pressable>
                   {s.estado === 'no_hecha' && <View pointerEvents="none" style={styles.serieStrike} />}
                 </View>
 
-                {(s.estado === 'fallo' || s.estado === 'no_hecha' || s.esRestPause || Boolean(rangoVisible) || (modoReps === 'rango' && esObjetivo && !rangoVisible) || (modoReps === 'rango' && sugerirSubirCarga)) && (
+                {/* Selector inline rápido de RIR / Fallo para la serie */}
+                {selectorRirAbierto && (
+                  <View style={styles.rirPickerRow}>
+                    <Pressable
+                      onPress={() => seleccionarRirFila(sIdx, { fallo: true })}
+                      style={[styles.rirChipOption, esFallo && styles.rirChipOptionFalloActivo]}
+                    >
+                      <Ionicons
+                        name="flame"
+                        size={11}
+                        color={esFallo ? '#1B1103' : noir.champagne}
+                      />
+                      <Text
+                        style={[
+                          styles.rirChipOptionText,
+                          { color: esFallo ? '#1B1103' : noir.champagne },
+                        ]}
+                      >
+                        Fallo
+                      </Text>
+                    </Pressable>
+                    {['0', '1', '1-2', '2', '3', '4'].map((val) => {
+                      const seleccionado = !esFallo && s.rir === val;
+                      return (
+                        <Pressable
+                          key={val}
+                          onPress={() => seleccionarRirFila(sIdx, { rir: val })}
+                          style={[
+                            styles.rirChipOption,
+                            seleccionado && styles.rirChipOptionActivo,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.rirChipOptionText,
+                              seleccionado && styles.rirChipOptionTextActivo,
+                            ]}
+                          >
+                            RIR {val}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                    <Pressable
+                      onPress={() => {
+                        setSelectorRirSerieIdx(null);
+                        onActualizarSerie(sIdx, { estado: 'normal' });
+                        onFocusCampo(sIdx, 'rir');
+                      }}
+                      style={styles.rirChipOption}
+                    >
+                      <Ionicons name="keypad-outline" size={11} color={noir.info} />
+                      <Text style={[styles.rirChipOptionText, { color: noir.info }]}>Otro</Text>
+                    </Pressable>
+                  </View>
+                )}
+
+                {(s.esRestPause ||
+                  esUnilateral ||
+                  s.estado === 'no_hecha' ||
+                  (modoReps === 'rango' && esObjetivo && !objetivoVisible) ||
+                  (modoReps === 'rango' && sugerirSubirCarga && sIdx === indiceUltimaTrabajada)) && (
                   <View style={styles.serieMetaRow}>
-                    {s.estado === 'fallo' && (
-                      <View style={[styles.serieEstadoBadge, styles.serieFalloBadge]}>
-                        <Ionicons name="flame" size={9} color={noir.champagne} />
-                        <Text style={[styles.serieEstadoText, { color: noir.champagne }]}>FALLO</Text>
-                      </View>
+                    {esUnilateral && (
+                      <Pressable
+                        onPress={() => {
+                          vibrarBoton(10);
+                          setSelectorRirSerieIdx((prev) => (prev === sIdx ? null : sIdx));
+                        }}
+                        style={[
+                          styles.serieEstadoBadge,
+                          esFallo ? styles.serieFalloBadge : styles.serieRirUniBadge,
+                        ]}
+                        hitSlop={4}
+                      >
+                        {esFallo && <Ionicons name="flame" size={9} color={noir.champagne} />}
+                        <Text
+                          style={[
+                            styles.serieEstadoText,
+                            { color: esFallo ? noir.champagne : noir.platinum },
+                          ]}
+                        >
+                          {rirLabel}
+                        </Text>
+                        <Ionicons
+                          name={selectorRirAbierto ? 'chevron-up' : 'chevron-down'}
+                          size={8}
+                          color={esFallo ? noir.champagne : noir.muted}
+                        />
+                      </Pressable>
                     )}
                     {s.estado === 'no_hecha' && (
                       <View style={[styles.serieEstadoBadge, styles.serieNoHechaBadge]}>
@@ -806,14 +1119,21 @@ export default function TablaSeriesFocus({
                         <Text style={[styles.serieEstadoText, { color: noir.info }]}>REST-PAUSE</Text>
                       </View>
                     )}
-                    {modoReps === 'rango' && esObjetivo && !rangoVisible && (
+                    {modoReps === 'rango' && esObjetivo && !objetivoVisible && (
                       <Pressable onPress={() => onFocusCampo(sIdx, 'reps')} hitSlop={4}>
                         <Text style={styles.rangoFeedback}>Define el rango en el teclado</Text>
                       </Pressable>
                     )}
-                    {Boolean(rangoVisible) && (
-                      <Text style={[styles.rangoFeedback, estadoReps === 'en_rango' && styles.repsEnRango, estadoReps === 'bajo' && styles.repsBajoRango, repsSobreObjetivo && styles.repsSobreRango]}>
-                        {repsSobreObjetivo ? 'Sube carga' : `Objetivo ${rangoVisible} reps${estadoReps === 'en_rango' ? ' · En rango' : estadoReps === 'bajo' ? ' · Bajo' : ''}`}
+                    {esUnilateral && Boolean(objetivoVisible) && (
+                      <Text
+                        style={[
+                          styles.rangoFeedback,
+                          estadoReps === 'en_rango' && styles.repsEnRango,
+                          estadoReps === 'bajo' && styles.repsBajoRango,
+                          repsSobreObjetivo && styles.repsSobreRango,
+                        ]}
+                      >
+                        Objetivo: {objetivoVisible} reps
                       </Text>
                     )}
                     {modoReps === 'rango' && sugerirSubirCarga && sIdx === indiceUltimaTrabajada && (
@@ -1020,6 +1340,24 @@ export default function TablaSeriesFocus({
               </Pressable>
 
               <Pressable
+                style={({ pressed }) => [styles.menuOption, pressed && { opacity: 0.72 }]}
+                onPress={handleToggleCalentamiento}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.menuOptionText}>
+                    {serieSeleccionada?.tipo === 'calentamiento'
+                      ? 'Quitar serie de calentamiento (W)'
+                      : 'Serie de calentamiento (W)'}
+                  </Text>
+                  <Text style={styles.menuOptionSub}>
+                    {serieSeleccionada?.tipo === 'calentamiento'
+                      ? 'Vuelve a contar como serie efectiva'
+                      : 'Marca la serie como aproximación previa'}
+                  </Text>
+                </View>
+              </Pressable>
+
+              <Pressable
                 style={({ pressed }) => [
                   styles.menuOption,
                   styles.menuOptionDelete,
@@ -1071,16 +1409,9 @@ const styles = StyleSheet.create({
   tableKicker: {
     color: noir.info,
     fontFamily: fuentes.bold,
-    fontSize: 7.4,
-    letterSpacing: 0.8,
+    fontSize: 10,
+    letterSpacing: 0.7,
     textTransform: 'uppercase',
-  },
-  tableTitle: {
-    color: noir.text,
-    fontFamily: fuentes.black,
-    fontSize: 15,
-    letterSpacing: -0.25,
-    marginTop: 1,
   },
   tableMetaPill: {
     flexDirection: 'row',
@@ -1126,54 +1457,73 @@ const styles = StyleSheet.create({
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 6,
-    paddingBottom: 6,
+    paddingHorizontal: 4,
+    paddingBottom: 8,
   },
   headerCol: {
-    color: 'rgba(255, 255, 255, 0.38)',
+    color: 'rgba(255, 255, 255, 0.56)',
     fontFamily: fuentes.bold,
-    fontSize: 7.4,
-    letterSpacing: 0.55,
+    fontSize: 8.5,
+    letterSpacing: 0.45,
     textAlign: 'center',
     textTransform: 'uppercase',
   },
+  headerColTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  headerColSub: {
+    color: 'rgba(255, 255, 255, 0.32)',
+    fontFamily: fuentes.medium,
+    fontSize: 7.5,
+    letterSpacing: 0.1,
+    textAlign: 'center',
+    marginTop: 1,
+  },
+  headerColBtnStack: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 3,
+    paddingHorizontal: 2,
+    borderRadius: 6,
+  },
   colSet: {
-    width: 36,
+    width: 32,
     textAlign: 'center',
   },
   colPrevia: {
-    width: 54,
+    width: 60,
+    textAlign: 'center',
+  },
+  colPreviaUni: {
+    width: 50,
     textAlign: 'center',
   },
   colInput: {
     flex: 1,
     textAlign: 'center',
   },
-  colRir: {
-    width: 38,
+  colRirHeader: {
+    width: 60,
     textAlign: 'center',
   },
-  colCheckHeader: {
-    width: 34,
+  colEstadoHeader: {
+    width: 52,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  estadoHeaderBtn: {
-    flexDirection: 'row',
-    gap: 1,
-    borderRadius: 6,
-    minHeight: 22,
-  },
-  estadoHeaderBtnActivo: {
-    backgroundColor: 'rgba(63, 242, 176, 0.09)',
-    borderWidth: 1,
-    borderColor: 'rgba(63, 242, 176, 0.24)',
+  colEstadoUni: {
+    width: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   colMenuHeader: {
-    width: 24,
+    width: 18,
   },
   seriesList: {
-    gap: 5,
+    gap: 6,
   },
   serieBlock: {
     gap: 4,
@@ -1182,28 +1532,25 @@ const styles = StyleSheet.create({
     position: 'relative',
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 46,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    borderRadius: 11,
+    minHeight: 50,
+    paddingHorizontal: 5,
+    paddingVertical: 6,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.035)',
-    backgroundColor: 'rgba(255, 255, 255, 0.022)',
+    borderColor: 'rgba(255, 255, 255, 0.055)',
+    backgroundColor: 'rgba(255, 255, 255, 0.025)',
   },
   serieRowObjetivo: {
-    borderColor: 'rgba(92, 200, 255, 0.16)',
-    backgroundColor: 'rgba(92, 200, 255, 0.025)',
+    borderColor: 'rgba(20, 184, 166, 0.5)',
+    backgroundColor: 'rgba(20, 184, 166, 0.08)',
   },
   serieRowFocus: {
-    borderColor: 'rgba(92, 200, 255, 0.26)',
+    borderColor: 'rgba(92, 200, 255, 0.34)',
     backgroundColor: 'rgba(92, 200, 255, 0.04)',
   },
   serieRowCompletada: {
-    borderColor: 'rgba(63, 242, 176, 0.15)',
-    backgroundColor: 'rgba(63, 242, 176, 0.04)',
-  },
-  serieRowFallo: {
-    borderColor: 'rgba(255, 209, 102, 0.2)',
+    borderColor: 'rgba(20, 184, 166, 0.58)',
+    backgroundColor: 'rgba(20, 184, 166, 0.09)',
   },
   serieRowNoHecha: {
     opacity: 0.48,
@@ -1266,19 +1613,19 @@ const styles = StyleSheet.create({
     color: '#F08A9B',
   },
   setNumBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 9,
+    width: 28,
+    height: 28,
+    borderRadius: 8,
     backgroundColor: 'rgba(255, 255, 255, 0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.07)',
+    borderColor: 'rgba(255, 255, 255, 0.09)',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 4,
   },
   setNumBadgeDone: {
-    backgroundColor: 'rgba(63, 242, 176, 0.14)',
-    borderColor: 'rgba(63, 242, 176, 0.32)',
+    backgroundColor: '#14B8A6',
+    borderColor: '#2DD4BF',
   },
   setNumBadgeNoHecha: {
     borderColor: 'rgba(255,255,255,0.12)',
@@ -1290,30 +1637,66 @@ const styles = StyleSheet.create({
   setNumText: {
     color: noir.platinum,
     fontFamily: fuentes.black,
-    fontSize: 11.5,
+    fontSize: 11,
     fontVariant: ['tabular-nums'],
   },
   setNumTextDone: {
-    color: noir.mint,
+    color: '#FFFFFF',
   },
   setNumTextWarmup: {
     color: noir.champagne,
   },
+  colPreviaBox: {
+    width: 60,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 2,
+  },
+  colPreviaUniBox: {
+    width: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 1,
+  },
   colPreviaText: {
-    width: 54,
-    color: 'rgba(255, 255, 255, 0.36)',
-    fontFamily: fuentes.medium,
+    color: 'rgba(255, 255, 255, 0.85)',
+    fontFamily: fuentes.bold,
     fontSize: 9.5,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
+  colPreviaSub: {
+    color: 'rgba(255, 255, 255, 0.28)',
+    fontFamily: fuentes.medium,
+    fontSize: 8,
+    lineHeight: 10,
+  },
+  colPreviaEmpty: {
+    color: 'rgba(255, 255, 255, 0.32)',
+    fontFamily: fuentes.medium,
+    fontSize: 10,
+    textAlign: 'center',
+  },
+  repsColWrap: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  repsObjetivoSub: {
+    color: 'rgba(255, 255, 255, 0.45)',
+    fontFamily: fuentes.medium,
+    fontSize: 8,
+    marginTop: 2,
     textAlign: 'center',
   },
   inputBox: {
     flex: 1,
-    height: 38,
-    marginHorizontal: 2.5,
+    width: '100%',
+    height: 32,
+    marginHorizontal: 2,
     borderRadius: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.045)',
+    backgroundColor: 'rgba(5, 7, 11, 0.52)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1381,35 +1764,147 @@ const styles = StyleSheet.create({
   },
   rirBox: {
     width: 36,
-    height: 38,
-    marginHorizontal: 2.5,
+    height: 32,
+    marginHorizontal: 2,
     borderRadius: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.065)',
+    borderColor: 'rgba(255, 255, 255, 0.09)',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  rirPillBtn: {
+    width: 58,
+    height: 32,
+    marginHorizontal: 2,
+    paddingHorizontal: 5,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.045)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 2,
+  },
+  rirPillBtnFallo: {
+    backgroundColor: 'rgba(255, 209, 102, 0.1)',
+    borderColor: 'rgba(255, 209, 102, 0.32)',
+  },
+  rirPillText: {
+    color: noir.text,
+    fontFamily: fuentes.bold,
+    fontSize: 10,
+    fontVariant: ['tabular-nums'],
+    flexShrink: 1,
+  },
+  rirPillTextFallo: {
+    color: '#FFE6A8',
+  },
+  rirPickerRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 5,
+    marginLeft: 32,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: 'rgba(13, 16, 24, 0.94)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
+  },
+  rirChipOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 7,
+    backgroundColor: 'rgba(255, 255, 255, 0.055)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  rirChipOptionActivo: {
+    backgroundColor: 'rgba(63, 242, 176, 0.15)',
+    borderColor: 'rgba(63, 242, 176, 0.45)',
+  },
+  rirChipOptionFalloActivo: {
+    backgroundColor: noir.champagne,
+    borderColor: noir.champagne,
+  },
+  rirChipOptionText: {
+    color: noir.platinum,
+    fontFamily: fuentes.bold,
+    fontSize: 10,
+  },
+  rirChipOptionTextActivo: {
+    color: noir.mint,
+  },
+  serieRirUniBadge: {
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    backgroundColor: 'rgba(255, 255, 255, 0.045)',
+  },
   rirBoxActivo: {
-    borderColor: 'rgba(179, 148, 255, 0.65)',
-    backgroundColor: 'rgba(179, 148, 255, 0.1)',
+    borderColor: 'rgba(92, 200, 255, 0.65)',
+    backgroundColor: 'rgba(92, 200, 255, 0.1)',
   },
   rirText: {
     color: noir.platinum,
     fontFamily: fuentes.bold,
-    fontSize: 12.5,
+    fontSize: 11.5,
     fontVariant: ['tabular-nums'],
   },
   rirTextActivo: {
-    color: '#E6DCFF',
+    color: '#C9F1FF',
   },
   rirPlaceholder: {
-    color: 'rgba(255, 255, 255, 0.2)',
+    color: 'rgba(255, 255, 255, 0.28)',
+  },
+  estadoActions: {
+    width: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    marginLeft: 2,
+  },
+  estadoActionsUni: {
+    width: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    marginLeft: 2,
+  },
+  estadoBtn: {
+    width: 23,
+    height: 24,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+  },
+  estadoBtnDoneActive: {
+    backgroundColor: '#17C964',
+    borderColor: '#22C55E',
+  },
+  estadoBtnDoneIdle: {
+    backgroundColor: 'rgba(23, 201, 100, 0.14)',
+    borderColor: 'rgba(23, 201, 100, 0.28)',
+  },
+  estadoBtnPendActive: {
+    backgroundColor: '#EF5350',
+    borderColor: '#F87171',
+  },
+  estadoBtnPendIdle: {
+    backgroundColor: 'rgba(239, 83, 80, 0.14)',
+    borderColor: 'rgba(239, 83, 80, 0.26)',
   },
   checkButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 9,
+    width: 30,
+    height: 30,
+    borderRadius: 8,
     backgroundColor: 'rgba(255, 255, 255, 0.045)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1422,12 +1917,12 @@ const styles = StyleSheet.create({
     borderColor: noir.mint,
   },
   checkButtonDrop: {
-    width: 30,
-    height: 30,
+    width: 26,
+    height: 26,
   },
   menuButton: {
-    width: 24,
-    height: 34,
+    width: 18,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: 1,

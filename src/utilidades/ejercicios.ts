@@ -205,7 +205,7 @@ export function parsearEjercicioInfo(e: {
         }
       }
 
-      const matchRIR = datosStr.match(/RIR\s*(\d+)/i);
+      const matchRIR = datosStr.match(/RIR\s*(\d+(?:[-–]\d+)?)/i);
       if (matchRIR) rir = matchRIR[1];
 
       const matchNota = datosStr.match(/\[(.*?)\]/);

@@ -198,17 +198,28 @@ export function recalcularPesoDeCarga(
 export function formatearPreviaSerie(serie: {
   peso: string;
   reps: string;
+  pesoI?: string;
+  repsI?: string;
   carga?: CargaSerie;
+  cargaI?: CargaSerie;
 }): string | undefined {
-  if (!serie.peso && !serie.reps && !serie.carga) return undefined;
-  const reps = serie.reps || '—';
-  if (serie.carga?.tipo === 'placas') {
-    const placas = Math.max(0, Math.floor(serie.carga.placas || 0));
-    if (placas > 0) return `${placas}pl × ${reps}`;
-    if (serie.peso) return `${serie.peso} × ${reps}`;
-    return serie.reps ? `${serie.reps}r` : undefined;
+  const tienePlacas =
+    serie.carga?.tipo === 'placas' && Math.max(0, Math.floor(serie.carga.placas || 0)) > 0;
+  const tienePlacasI =
+    serie.cargaI?.tipo === 'placas' && Math.max(0, Math.floor(serie.cargaI.placas || 0)) > 0;
+  if (!serie.peso && !serie.pesoI && !serie.reps && !serie.repsI && !tienePlacas && !tienePlacasI) {
+    return undefined;
   }
-  return `${serie.peso || '—'} × ${reps}`;
+  const reps = serie.reps || serie.repsI || '—';
+  if (serie.carga?.tipo === 'placas' || tienePlacas || tienePlacasI) {
+    const placas = Math.max(0, Math.floor(serie.carga?.placas || serie.cargaI?.placas || 0));
+    if (placas > 0) return `${placas} pl × ${reps}`;
+    if (serie.peso || serie.pesoI) return `${serie.peso || serie.pesoI} kg × ${reps}`;
+    return reps !== '—' ? `${reps} reps` : undefined;
+  }
+  const pesoVisible = serie.peso || serie.pesoI;
+  if (pesoVisible) return `${pesoVisible} kg × ${reps}`;
+  return reps !== '—' ? `${reps} reps` : undefined;
 }
 
 export function crearCargaDesdeValor(
