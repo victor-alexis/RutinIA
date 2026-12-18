@@ -13,6 +13,7 @@ import { fuentes, noir } from '../../constantes/colores';
 import { vibrarBoton } from '../../utilidades/hapticos';
 import { EjercicioGifInfo, obtenerGifEjercicio } from '../../servicios/ejerciciosGifs';
 import { parsearEjercicioInfo } from '../../utilidades/ejercicios';
+import { esEjercicioCardio } from '../../utilidades/cardio';
 import { useLayout } from '../../hooks/useLayout';
 import EjercicioGif from './EjercicioGif';
 
@@ -21,6 +22,7 @@ const MUSCULO_ES: Record<string, string> = {
   adductors: 'Aductores',
   biceps: 'Bíceps',
   calves: 'Pantorrillas',
+  cardio: 'Cardio',
   chest: 'Pecho',
   delts: 'Hombros',
   forearms: 'Antebrazo',
@@ -39,6 +41,8 @@ const EQUIPO_ES: Record<string, string> = {
   barbell: 'Barra',
   bodyweight: 'Peso corporal',
   cable: 'Polea',
+  cardio: 'Cardio',
+  'cardio machine': 'Máquina cardio',
   dumbbell: 'Mancuerna',
   'ez barbell': 'Barra EZ',
   kettlebell: 'Kettlebell',
@@ -53,6 +57,7 @@ interface Props {
   totalSeries: number;
   seriesCompletadas?: number;
   objetivoTexto?: string;
+  esCardio?: boolean;
   nombrePlan?: string;
   indiceEjercicio?: number;
   totalEjercicios?: number;
@@ -65,6 +70,7 @@ export default function HeroEjercicioActivo({
   nombreEjercicio,
   totalSeries,
   objetivoTexto,
+  esCardio: esCardioProp,
   indiceEjercicio,
   totalEjercicios,
   onReemplazar,
@@ -76,18 +82,23 @@ export default function HeroEjercicioActivo({
   const infoParsed = parsearEjercicioInfo({ nombre: nombreEjercicio });
   const nombreParaBuscar = infoParsed.nombreLimpio || nombreEjercicio;
   const gifInfo: EjercicioGifInfo = obtenerGifEjercicio(nombreParaBuscar);
+  const esCardio = esEjercicioCardio(nombreParaBuscar, gifInfo, esCardioProp || infoParsed.esCardio);
 
   const equipamientoLegible =
-    EQUIPO_ES[gifInfo.equipment?.toLowerCase()] || gifInfo.equipment || 'Peso libre';
+    EQUIPO_ES[gifInfo.equipment?.toLowerCase()] || gifInfo.equipment || (esCardio ? 'Cardio' : 'Peso libre');
   const grupoLegible =
-    MUSCULO_ES[gifInfo.muscle?.toLowerCase()] || gifInfo.muscle || 'Cuerpo';
+    esCardio
+      ? 'Cardio'
+      : MUSCULO_ES[gifInfo.muscle?.toLowerCase()] || gifInfo.muscle || 'Cuerpo';
   const equipamientoTexto = equipamientoLegible.toUpperCase();
   const grupoMuscular = grupoLegible.toUpperCase();
   const indiceTexto =
     indiceEjercicio !== undefined && totalEjercicios !== undefined
       ? `Ejercicio ${String(indiceEjercicio + 1).padStart(2, '0')} / ${String(totalEjercicios).padStart(2, '0')}`
       : 'Ejercicio activo';
-  const meta = `${equipamientoTexto} · ${totalSeries} ${totalSeries === 1 ? 'serie' : 'series'} · ${objetivoTexto || 'Fuerza / Hipertrofia'}`;
+  const meta = esCardio
+    ? `${equipamientoTexto} · ${totalSeries} ${totalSeries === 1 ? 'split' : 'splits'} · ${objetivoTexto || 'Cardio · Tiempo e Intensidad'}`
+    : `${equipamientoTexto} · ${totalSeries} ${totalSeries === 1 ? 'serie' : 'series'} · ${objetivoTexto || 'Fuerza / Hipertrofia'}`;
 
   return (
     <View style={styles.container}>

@@ -1,6 +1,6 @@
 import { calcularSegundosTranscurridos, limpiarTimerSesion, obtenerOIniciarTimer } from './temporizador';
 import { eliminarLocal, escribirLocal, leerLocal } from './almacenamientoLocal';
-import type { CargaSerie } from '../tipos';
+import type { CargaSerie, ModoMetricaCardio, ModoTiempoCardio, TipoSerieRegistro } from '../tipos';
 
 type DropDraftItem = {
   orden: number;
@@ -25,16 +25,23 @@ export type SerieEjecucionDraft = {
   esDropset?: boolean;
   esRestPause?: boolean;
   drops?: DropDraftItem[];
-  tipo?: 'normal' | 'calentamiento' | 'fallo';
+  tipo?: TipoSerieRegistro;
   estado?: 'normal' | 'fallo' | 'no_hecha';
   repsMin?: number;
   repsMax?: number;
+  tiempoCardio?: string;
+  velocidad?: string;
+  distancia?: string;
+  ritmo?: string;
+  nivelCardio?: string;
+  intensidad?: string;
 };
 
 export type EjercicioStateDraft = {
   id: string;
   nombre: string;
   esUnilateral: boolean;
+  esCardio?: boolean;
   series: SerieEjecucionDraft[];
   sustituye_a_nombre?: string | null;
   sustituye_a_ejercicio_id?: string | null;
@@ -44,6 +51,8 @@ export type EjercicioStateDraft = {
   ordenSesion?: number;
   modoKg?: CargaSerie['tipo'];
   modoReps?: 'reps' | 'rango';
+  modoTiempo?: ModoTiempoCardio;
+  modoMetricaCardio?: ModoMetricaCardio;
 };
 
 

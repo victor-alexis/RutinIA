@@ -30,6 +30,10 @@ import {
 } from '../../utilidades/cargasEjercicio';
 import { vibrarBoton } from '../../utilidades/hapticos';
 import {
+  esNombreCardio, formatearIntensidadCardio, formatearTiempoCardioCompacto,
+  formatearNumeroCardio,
+} from '../../utilidades/cardio';
+import {
   SesionHistorialEjercicio,
   SerieHistorialEjercicio,
   obtenerHistorialEjercicio,
@@ -40,6 +44,7 @@ type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 type Props = {
   visible: boolean;
   nombreEjercicio: string;
+  esCardio?: boolean;
   registroActualId?: string | null;
   onClose: () => void;
   onUsarSesion?: (sesion: SesionHistorialEjercicio) => void;
@@ -55,7 +60,12 @@ type MetricaGrafica =
   | 'placas'
   | 'volumenPlacas'
   | 'reps'
-  | 'totalReps';
+  | 'totalReps'
+  | 'tiempoCardio'
+  | 'cargaCardio'
+  | 'intensidadCardio'
+  | 'distanciaCardio'
+  | 'velocidadCardio';
 
 type SesionEvaluada = SesionHistorialEjercicio & {
   unidadEfectiva: UnidadSesion;
@@ -365,6 +375,11 @@ function calcularDeltaEntreSesiones(
 }
 
 function valorMetrica(sesion: SesionEvaluada, metrica: MetricaGrafica): number {
+  if (metrica === 'tiempoCardio') return sesion.tiempoTotalMin;
+  if (metrica === 'cargaCardio') return sesion.cargaCardio;
+  if (metrica === 'intensidadCardio') return sesion.intensidadMedia;
+  if (metrica === 'distanciaCardio') return sesion.distanciaTotalKm;
+  if (metrica === 'velocidadCardio') return sesion.velocidadMedia;
   if (metrica === 'peso') return sesion.pesoEfectivo;
   if (metrica === 'volumen') return sesion.volumenKgEfectivo;
   if (metrica === 'e1rm') return sesion.e1RMEfectivo;
@@ -558,6 +573,31 @@ function FilaSerie({
   kgPorPlaca: number | null;
 }) {
   const esNoHecha = serie.estado === 'no_hecha';
+
+  if (serie.esCardio) {
+    const partes = [
+      serie.tiempoMin > 0 ? formatearTiempoCardioCompacto(serie.tiempoMin) : '',
+      serie.distancia > 0 ? `${formatearNumeroCardio(serie.distancia, 2)} km` : '',
+      serie.velocidad > 0 ? `${formatearNumeroCardio(serie.velocidad)} km/h` : '',
+      serie.ritmo ? `${serie.ritmo}/km` : '',
+      serie.nivelCardio > 0 ? `Nivel ${serie.nivelCardio}` : '',
+      serie.intensidad ? formatearIntensidadCardio(serie.intensidad, true) : '',
+    ].filter(Boolean);
+    return (
+      <View style={styles.serieRowWrap}>
+        <View style={styles.serieRow}>
+          <Text style={styles.serieIndex}>S{serie.setNum}</Text>
+          <View style={[styles.serieValuesWrap, { flex: 1 }]}>
+            <Text style={[styles.serieBrandValue, esNoHecha && styles.serieBrandMuted]}>
+              {esNoHecha ? 'No realizado' : partes.join(' · ') || 'Sin medidas'}
+            </Text>
+          </View>
+          <Ionicons name={serie.completado ? 'checkmark' : 'ellipse-outline'} size={14} color={serie.completado ? noir.mint : noir.muted} />
+        </View>
+        {Boolean(serie.nota) && <Text style={styles.serieNote}>{serie.nota}</Text>}
+      </View>
+    );
+  }
 
   const formatoLado = (
     peso: number,
@@ -842,18 +882,18 @@ function TarjetaSesion({
       {/* KPIs inline limpios: Mejor serie · Total · Progreso */}
       <View style={styles.sessionKpisStrip}>
         <View style={styles.sessionKpiCol}>
-          <Text style={styles.sessionKpiLabel}>Mejor serie</Text>
+          <Text style={styles.sessionKpiLabel}>{sesion.esCardio ? 'Tiempo' : 'Mejor serie'}</Text>
           <Text style={styles.sessionKpiValue} numberOfLines={1}>
-            {mejorMarcaTexto(sesion)}
+            {sesion.esCardio ? formatearTiempoCardioCompacto(sesion.tiempoTotalMin) : mejorMarcaTexto(sesion)}
           </Text>
         </View>
 
         <View style={styles.sessionKpiCol}>
-          <Text style={styles.sessionKpiLabel}>Total</Text>
+          <Text style={styles.sessionKpiLabel}>{sesion.esCardio ? 'Intensidad media' : 'Total'}</Text>
           <Text style={styles.sessionKpiValue} numberOfLines={1}>
-            {totalPrincipal}
+            {sesion.esCardio ? (sesion.intensidadMedia > 0 ? `RPE ${formatearNumeroCardio(sesion.intensidadMedia)}/10` : '—') : totalPrincipal}
           </Text>
-          {Boolean(totalSub) && (
+          {!sesion.esCardio && Boolean(totalSub) && (
             <Text style={styles.sessionKpiSub} numberOfLines={1}>
               {totalSub}
             </Text>
@@ -876,9 +916,9 @@ function TarjetaSesion({
       {/* Desglose de series */}
       <View style={styles.seriesSection}>
         <View style={styles.seriesContainerHeader}>
-          <Text style={styles.seriesContainerTitle}>SERIES REALIZADAS</Text>
+          <Text style={styles.seriesContainerTitle}>{sesion.esCardio ? 'SPLITS REALIZADOS' : 'SERIES REALIZADAS'}</Text>
           <View style={styles.seriesHeaderRight}>
-            {sesion.usaPlacas && kgPorPlaca && (
+            {!sesion.esCardio && sesion.usaPlacas && kgPorPlaca && (
               <Pressable
                 onPress={onToggleConversion}
                 hitSlop={6}
@@ -890,7 +930,7 @@ function TarjetaSesion({
               </Pressable>
             )}
             <Text style={styles.seriesContainerCount}>
-              {sesion.seriesCompletadas}/{sesion.series.length} completadas
+            {sesion.seriesCompletadas}/{sesion.series.length} {sesion.esCardio ? 'completados' : 'completadas'}
             </Text>
           </View>
         </View>
@@ -964,7 +1004,7 @@ function TarjetaSesion({
             >
               <Ionicons name="repeat" size={15} color={noir.mint} />
               <Text style={styles.useButtonLatestText}>
-                Repetir estas series
+                {sesion.esCardio ? 'Repetir estos splits' : 'Repetir estas series'}
               </Text>
               <Ionicons name="arrow-forward" size={14} color={noir.mint} />
             </LinearGradient>
@@ -972,7 +1012,7 @@ function TarjetaSesion({
             <View style={styles.useButtonSecondary}>
               <Ionicons name="document-text-outline" size={15} color={noir.info} />
               <Text style={styles.useButtonSecondaryText}>
-                Cargar estas series hoy
+                {sesion.esCardio ? 'Cargar estos splits hoy' : 'Cargar estas series hoy'}
               </Text>
               <Ionicons name="arrow-forward" size={14} color={noir.info} />
             </View>
@@ -983,10 +1023,109 @@ function TarjetaSesion({
   );
 }
 
+const METRICAS_CARDIO = [
+  { id: 'tiempoCardio', etiqueta: 'Tiempo', titulo: 'Duración por sesión', unidad: 'min' },
+  { id: 'cargaCardio', etiqueta: 'Carga', titulo: 'Carga de entrenamiento', unidad: 'min × zona' },
+  { id: 'intensidadCardio', etiqueta: 'Intensidad', titulo: 'Intensidad media', unidad: 'RPE' },
+  { id: 'distanciaCardio', etiqueta: 'Distancia', titulo: 'Distancia total', unidad: 'km' },
+  { id: 'velocidadCardio', etiqueta: 'Velocidad', titulo: 'Velocidad media', unidad: 'km/h' },
+] as const;
+type MetricaCardioGrafica = typeof METRICAS_CARDIO[number]['id'];
+
+function PanelPreviaCardio({
+  sesiones, onUsar,
+}: { sesiones: SesionEvaluada[]; onUsar?: (sesion: SesionHistorialEjercicio) => void }) {
+  const [seleccion, setSeleccion] = useState<MetricaCardioGrafica>('cargaCardio');
+  const [mostrar, setMostrar] = useState(true);
+  const metricas = METRICAS_CARDIO.filter((m) => sesiones.some((s) => valorMetrica(s, m.id) > 0));
+  const activa = metricas.find((m) => m.id === seleccion) || metricas[0] || METRICAS_CARDIO[0];
+  const comparables = sesiones.filter((s) => valorMetrica(s, activa.id) > 0);
+  const primera = comparables[comparables.length - 1];
+  const ultima = comparables[0];
+  const delta = primera && ultima && comparables.length > 1
+    ? (valorMetrica(ultima, activa.id) / valorMetrica(primera, activa.id) - 1) * 100
+    : null;
+  const mejorTiempo = Math.max(0, ...sesiones.map((s) => s.tiempoTotalMin));
+  const intensidad = sesiones.find((s) => s.intensidadMedia > 0)?.intensidadMedia || 0;
+  const metricaSeguimiento = sesiones.some((s) => s.cargaCardio > 0) ? 'cargaCardio' : 'tiempoCardio';
+  const record = sesiones.reduce<SesionEvaluada | null>((mejor, s) =>
+    !mejor || s.tiempoTotalMin > mejor.tiempoTotalMin ? s : mejor, null);
+
+  return (
+    <>
+      <View style={styles.heroSection}>
+        <View style={styles.sectionHeaderRow}>
+          <Text style={styles.sectionKickerTitle}>PROGRESO CARDIO</Text>
+          <Pressable onPress={() => setMostrar((v) => !v)} style={styles.chartToggleBtn} accessibilityRole="button">
+            <Ionicons name="analytics-outline" size={13} color={noir.info} />
+            <Text style={styles.chartToggleText}>{mostrar ? 'Ocultar' : 'Curva'}</Text>
+          </Pressable>
+        </View>
+        <View style={styles.threeCardsRow}>
+          {[
+            { titulo: 'Mejor tiempo', valor: formatearTiempoCardioCompacto(mejorTiempo), sub: 'Duración máxima' },
+            { titulo: 'Intensidad', valor: intensidad > 0 ? `RPE ${formatearNumeroCardio(intensidad)}/10` : '—', sub: 'Última media' },
+            { titulo: 'Variación', valor: delta === null ? '—' : `${delta > 0 ? '+' : ''}${formatearNumero(delta)}%`, sub: `${activa.etiqueta} vs. primera` },
+          ].map((m) => (
+            <View key={m.titulo} style={styles.miniStatCard}>
+              <Text style={styles.miniStatLabel}>{m.titulo}</Text>
+              <Text style={[styles.miniStatValue, { color: noir.info }]} adjustsFontSizeToFit numberOfLines={1}>{m.valor}</Text>
+              <Text style={styles.miniStatSub}>{m.sub}</Text>
+            </View>
+          ))}
+        </View>
+        {mostrar && (
+          <View style={styles.chartCard}>
+            <View style={styles.chartTitleBlock}>
+              <Text style={styles.chartKicker}>CURVA DE PROGRESO</Text>
+              <Text style={styles.chartTitle}>{activa.titulo}</Text>
+            </View>
+            <View style={styles.metricTabs}>
+              {metricas.map((m) => (
+                <Pressable key={m.id} onPress={() => { vibrarBoton(4); setSeleccion(m.id); }}
+                  style={[styles.metricTab, activa.id === m.id && styles.metricTabActive]}>
+                  <Text style={[styles.metricTabText, activa.id === m.id && styles.metricTabTextActive]}>{m.etiqueta}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <GraficoEvolucion sesiones={[...sesiones].reverse()} metrica={activa.id} unidad={activa.unidad} />
+            <Text style={styles.chartFooterText}>
+              {activa.id === 'cargaCardio'
+                ? 'Carga estimada por duración e intensidad. Un aumento indica más carga, no necesariamente mejor condición.'
+                : activa.id === 'intensidadCardio'
+                ? 'La intensidad describe el esfuerzo percibido de cada sesión.'
+                : 'Compara sesiones de la misma actividad y condiciones similares.'}
+            </Text>
+          </View>
+        )}
+      </View>
+      <View style={styles.sectionHeaderRow}>
+        <Text style={styles.sectionKickerTitle}>SESIONES CARDIO ({sesiones.length})</Text>
+      </View>
+      {sesiones.map((sesion, i) => {
+        const anterior = sesiones[i + 1];
+        const actual = valorMetrica(sesion, metricaSeguimiento);
+        const previo = anterior ? valorMetrica(anterior, metricaSeguimiento) : 0;
+        const cambio = previo > 0 && actual > 0 ? (actual / previo - 1) * 100 : null;
+        return (
+          <TarjetaSesion key={sesion.id} sesion={sesion} esUltima={i === 0}
+            esRecord={Boolean(record && record.id === sesion.id && mejorTiempo > 0)}
+            delta={cambio === null ? null : {
+              texto: `${cambio > 0 ? '+' : ''}${formatearNumero(cambio)}% · ${metricaSeguimiento === 'cargaCardio' ? 'carga' : 'tiempo'}`,
+              tono: 'neu',
+            }}
+            convertirPlacasKg={false} kgPorPlaca={null} onToggleConversion={() => undefined} onUsar={onUsar} />
+        );
+      })}
+    </>
+  );
+}
+
 // ── COMPONENTE PRINCIPAL MODAL ──────────────────────────────────────────────
 export default function HistorialEjercicioModal({
   visible,
   nombreEjercicio,
+  esCardio,
   registroActualId,
   onClose,
   onUsarSesion,
@@ -1417,7 +1556,7 @@ export default function HistorialEjercicioModal({
               <View style={styles.emptyCard}>
                 <View style={styles.emptyIcon}>
                   <Ionicons
-                    name="barbell-outline"
+                    name={esCardio || esNombreCardio(nombreEjercicio) ? 'pulse-outline' : 'barbell-outline'}
                     size={25}
                     color={noir.info}
                   />
@@ -1426,8 +1565,9 @@ export default function HistorialEjercicioModal({
                 <Text style={styles.emptyText}>
                   Cuando completes una sesión con{' '}
                   <Text style={styles.emptyStrong}>{nombreEjercicio}</Text>,
-                  aquí verás tu récord en kilos o placas, las repeticiones y la
-                  curva de progreso.
+                  {esCardio || esNombreCardio(nombreEjercicio)
+                    ? 'aquí verás tu duración, intensidad y evolución por splits.'
+                    : 'aquí verás tu récord en kilos o placas, las repeticiones y la curva de progreso.'}
                 </Text>
                 <View style={styles.emptyHint}>
                   <Ionicons
@@ -1440,6 +1580,12 @@ export default function HistorialEjercicioModal({
                   </Text>
                 </View>
               </View>
+            ) : esCardio || sesionesEvaluadasDesc.some((s) => s.esCardio) || esNombreCardio(nombreEjercicio) ? (
+              <PanelPreviaCardio
+                key={nombreEjercicio}
+                sesiones={sesionesEvaluadasDesc.filter((s) => s.esCardio)}
+                onUsar={onUsarSesion ? usarSesion : undefined}
+              />
             ) : (
               <>
                 {/* ── SECCIÓN 1: PROGRESO Y MEDIDAS (3 tarjetas compactas) ── */}

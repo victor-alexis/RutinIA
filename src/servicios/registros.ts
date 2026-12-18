@@ -1,5 +1,13 @@
 import { supabase } from '../biblioteca/supabase';
-import { Registro, Rutina, CargaSerie, ResumenEntrenamientoSaludo } from '../tipos';
+import {
+  Registro,
+  Rutina,
+  CargaSerie,
+  ResumenEntrenamientoSaludo,
+  ModoMetricaCardio,
+  ModoTiempoCardio,
+  TipoSerieRegistro,
+} from '../tipos';
 import {
   guardarCacheLocal,
   leerLocal,
@@ -8,6 +16,14 @@ import {
 } from '../utilidades/almacenamientoLocal';
 import { filtrarPorPropietario, obtenerUsuarioIdActual } from '../utilidades/usuario';
 import { parsearEjercicioInfo } from '../utilidades/ejercicios';
+import {
+  calcularCargaCardioSplit,
+  formatearIntensidadCardio,
+  intensidadANivelNumerico,
+  parsearNumeroCardio,
+  parsearTiempoAMinutos,
+  resolverMedidasCardio,
+} from '../utilidades/cardio';
 import {
   PREFIJO_NOTA_EJERCICIO,
   PREFIJO_OBSERVACIONES,
@@ -641,55 +657,60 @@ export async function obtenerHistorialPrevioEjercicio(
         continue;
       }
 
-      const matchResumen = (item.nombre || '').match(/\((.*?)\)$/);
-      if (matchResumen && matchResumen[1]) {
-        const rawSets = matchResumen[1].split('•').map((s: string) => s.trim());
-        let detallesCarga: { carga?: CargaSerie | null; cargaI?: CargaSerie | null; estado?: string; repsMin?: number; repsMax?: number }[] = [];
+      const parsedItem = parsearEjercicioInfo({
+        nombre: item.nombre,
+        detalles_json: (item as any).detalles_json ?? null,
+      });
+      if (parsedItem.detallesSets.length > 0 || (item as any).detalles_json) {
+        let detallesCarga: any[] = [];
         try { detallesCarga = JSON.parse((item as any).detalles_json || '[]'); } catch { detallesCarga = []; }
-        const seriesPrevias = rawSets.flatMap((setStr: string, setIdx: number) => {
-          const estado = (detallesCarga[setIdx] as any)?.estado || (setStr.includes('[NH]') ? 'no_hecha' : setStr.includes('[F]') ? 'fallo' : 'normal');
+        const esCardioHist =
+          parsedItem.esCardio || detallesCarga.some((d) => Boolean(d?.esCardio));
+        const baseSets =
+          parsedItem.detallesSets.length > 0
+            ? parsedItem.detallesSets
+            : detallesCarga.map((_, idx) => ({ setNum: idx + 1, resumen: '', completado: Boolean(item.completado) } as any));
+        const seriesPrevias = baseSets.flatMap((ds: any, setIdx: number) => {
+          const detJson = detallesCarga[setIdx] || {};
+          const estado = detJson.estado || ds.estado || 'normal';
           if (estado === 'no_hecha') return [];
-          const datosStr = setStr.replace(/^\d+ª:\s*/, '').replace(/✓/g, '').trim();
-          const matchK = datosStr.match(/(\d+(?:\.\d+)?)k/);
-          const matchPl = datosStr.match(/(?:^|\s)(\d+)pl(?=\s|$)/i);
-          const matchR = datosStr.match(/(\d+)(?:[-–](\d+))?r/);
-          const matchObjetivo = setStr.match(/\[OBJ:(\d{1,3})(?:[-–](\d{1,3}))?\]/i);
-          const matchRir = datosStr.match(/RIR\s*(\d+)/i);
-          const matchParcial = datosStr.match(/\+(\d+)p/);
 
-          // Drops
-          const drops: any[] = [];
-          if (datosStr.includes('→')) {
-            const dropParts = datosStr.split('→').map((p: string) => p.trim());
-            dropParts.slice(1).forEach((dp: string, dIdx: number) => {
-              const mKg = dp.match(/(\d+(?:\.\d+)?)k/);
-              const mReps = dp.match(/(\d+)r/);
-              const mRir = dp.match(/RIR\s*(\d+)/i);
-              if (mKg || mReps) {
-                drops.push({
-                  orden: dIdx + 1,
-                  kg: mKg ? mKg[1] : '',
-                  reps: mReps ? mReps[1] : '',
-                  rir: mRir ? mRir[1] : null,
-                });
-              }
-            });
+          if (esCardioHist || detJson.esCardio || ds.esCardio) {
+            return {
+              peso: '',
+              reps: '',
+              rir: '',
+              nota: ds.nota || '',
+              esCardio: true,
+              tiempoCardio: detJson.tiempo ? String(detJson.tiempo) : ds.tiempoCardio || '',
+              velocidad: detJson.velocidad ? String(detJson.velocidad) : ds.velocidad || '',
+              distancia: detJson.distancia ? String(detJson.distancia) : ds.distancia || '',
+              ritmo: detJson.ritmo ? String(detJson.ritmo) : ds.ritmo || '',
+              nivelCardio: detJson.nivelCardio ? String(detJson.nivelCardio) : ds.nivelCardio || '',
+              intensidad: detJson.intensidad ? String(detJson.intensidad) : ds.intensidad || '',
+              modoTiempo: detJson.modoTiempo,
+              modoMetricaCardio: detJson.modoMetricaCardio,
+            };
           }
 
           return {
-            peso: matchK ? matchK[1] : (item.peso ? item.peso.toString() : ''),
-            reps: matchR ? (matchR[2] ? `${matchR[1]}-${matchR[2]}` : matchR[1]) : (item.repeticiones ? item.repeticiones.toString() : ''),
-            repsMin: detallesCarga[setIdx]?.repsMin ?? (matchObjetivo ? Number(matchObjetivo[1]) : matchR ? Number(matchR[1]) : undefined),
-            repsMax: detallesCarga[setIdx]?.repsMax ?? (matchObjetivo ? Number(matchObjetivo[2] || matchObjetivo[1]) : matchR ? Number(matchR[2] || matchR[1]) : undefined),
-            rir: matchRir ? matchRir[1] : '',
-            nota: '',
-            repsParciales: matchParcial ? parseInt(matchParcial[1], 10) : 0,
-            esDropset: drops.length > 0,
-            drops,
+            peso: ds.pesoD || (item.peso ? item.peso.toString() : ''),
+            pesoI: ds.pesoI || '',
+            reps: ds.repsD || (item.repeticiones ? item.repeticiones.toString() : ''),
+            repsI: ds.repsI || '',
+            repsMin: detJson.repsMin ?? ds.repsMin,
+            repsMax: detJson.repsMax ?? ds.repsMax,
+            rir: ds.rir || '',
+            nota: ds.nota || '',
+            repsParciales: ds.repsParciales || 0,
+            esDropset: Boolean(ds.esDropset || (ds.drops && ds.drops.length > 0)),
+            drops: ds.drops || [],
             carga:
-              detallesCarga[setIdx]?.carga ||
-              (matchPl ? { tipo: 'placas', placas: parseInt(matchPl[1], 10) } : undefined),
-            cargaI: detallesCarga[setIdx]?.cargaI || undefined,
+              detJson.carga ||
+              (ds.placasD ? { tipo: 'placas', placas: parseInt(ds.placasD, 10) } : undefined),
+            cargaI:
+              detJson.cargaI ||
+              (ds.placasI ? { tipo: 'placas', placas: parseInt(ds.placasI, 10) } : undefined),
           };
         });
 
@@ -738,10 +759,22 @@ export type SerieHistorialEjercicio = {
   e1RMPlacas: number;
   carga?: CargaSerie | null;
   cargaI?: CargaSerie | null;
-  tipo?: 'normal' | 'calentamiento' | 'fallo';
+  tipo?: TipoSerieRegistro;
   estado?: 'normal' | 'fallo' | 'no_hecha';
   repsMin?: number | null;
   repsMax?: number | null;
+  esCardio?: boolean;
+  tiempoCardio?: string;
+  tiempoMin: number;
+  velocidad: number;
+  distancia: number;
+  ritmo?: string;
+  nivelCardio: number;
+  intensidad?: string;
+  intensidadNivel: number;
+  cargaCardio: number;
+  modoTiempo?: ModoTiempoCardio;
+  modoMetricaCardio?: ModoMetricaCardio;
 };
 
 export type SesionHistorialEjercicio = {
@@ -753,6 +786,7 @@ export type SesionHistorialEjercicio = {
   rutinaNombre: string | null;
   planNombre: string | null;
   esUnilateral: boolean;
+  esCardio: boolean;
   series: SerieHistorialEjercicio[];
   seriesCompletadas: number;
   mejorPeso: number;
@@ -766,6 +800,15 @@ export type SesionHistorialEjercicio = {
   mejorReps: number;
   totalReps: number;
   volumenKg: number;
+  tiempoTotalMin: number;
+  mejorTiempoSplitMin: number;
+  velocidadMedia: number;
+  velocidadMax: number;
+  distanciaTotalKm: number;
+  nivelMedio: number;
+  intensidadMedia: number;
+  intensidadMaxLabel: string;
+  cargaCardio: number;
   notaEjercicio: string;
   notaSesion: string;
   origenSesion?: 'rutina' | 'solo_hoy';
@@ -899,18 +942,85 @@ function calcularE1RM(kg: number, reps: number): number {
 function construirSeriesHistorial(
   fila: FilaHistorialEjercicio,
   esUnilateral: boolean,
+  esCardioEjercicio: boolean,
   detalles: ReturnType<typeof parsearEjercicioInfo>['detallesSets']
 ): SerieHistorialEjercicio[] {
   let cargas: {
     carga?: CargaSerie | null;
     cargaI?: CargaSerie | null;
     estado?: 'normal' | 'fallo' | 'no_hecha';
-    tipo?: 'normal' | 'calentamiento' | 'fallo';
+    tipo?: TipoSerieRegistro;
     repsMin?: number | null;
     repsMax?: number | null;
+    esCardio?: boolean;
+    tiempo?: string | null;
+    tiempoMin?: number | null;
+    velocidad?: string | number | null;
+    distancia?: string | number | null;
+    ritmo?: string | null;
+    nivelCardio?: string | number | null;
+    intensidad?: string | null;
+    modoTiempo?: ModoTiempoCardio;
+    modoMetricaCardio?: ModoMetricaCardio;
   }[] = [];
   try { cargas = JSON.parse(fila.detalles_json || '[]'); } catch { cargas = []; }
   if (detalles.length === 0) {
+    const cardioJsonSeries = cargas
+      .map((detJson, index): SerieHistorialEjercicio | null => {
+        if (!esCardioEjercicio && !detJson?.esCardio) return null;
+        const tiempoTexto = detJson.tiempo ? String(detJson.tiempo) : '';
+        const tiempoMin = detJson.tiempoMin != null ? Number(detJson.tiempoMin) || 0 : parsearTiempoAMinutos(tiempoTexto);
+        const { velocidad: vel, distancia: dist } = resolverMedidasCardio({
+          tiempoMin,
+          velocidad: parsearNumeroCardio(detJson.velocidad),
+          distancia: parsearNumeroCardio(detJson.distancia),
+          ritmo: detJson.ritmo || '',
+        });
+        const nivel = parsearNumeroCardio(detJson.nivelCardio);
+        const intensidadStr = detJson.intensidad ? String(detJson.intensidad) : '';
+        const intensidadNivel = intensidadANivelNumerico(intensidadStr);
+        if (tiempoMin <= 0 && vel <= 0 && dist <= 0 && nivel <= 0 && intensidadNivel <= 0) return null;
+        const estado = detJson.estado || 'normal';
+        const esNoHecha = estado === 'no_hecha';
+        return {
+          setNum: index + 1,
+          pesoD: 0,
+          placasD: 0,
+          repsD: 0,
+          pesoI: 0,
+          placasI: 0,
+          repsI: 0,
+          rir: null,
+          nota: '',
+          completado: esNoHecha ? false : Boolean(fila.completado),
+          repsParciales: 0,
+          esDropset: false,
+          drops: [],
+          volumenKg: 0,
+          e1RM: 0,
+          volumenPlacas: 0,
+          e1RMPlacas: 0,
+          carga: null,
+          cargaI: null,
+          tipo: detJson.tipo || 'normal',
+          estado,
+          esCardio: true,
+          tiempoCardio: tiempoTexto,
+          tiempoMin: esNoHecha ? 0 : tiempoMin,
+          velocidad: esNoHecha ? 0 : vel,
+          distancia: esNoHecha ? 0 : dist,
+          ritmo: detJson.ritmo || '',
+          nivelCardio: esNoHecha ? 0 : nivel,
+          intensidad: intensidadStr,
+          intensidadNivel: esNoHecha ? 0 : intensidadNivel,
+          cargaCardio: esNoHecha ? 0 : calcularCargaCardioSplit(tiempoMin, intensidadStr),
+          modoTiempo: detJson.modoTiempo,
+          modoMetricaCardio: detJson.modoMetricaCardio,
+        };
+      })
+      .filter((s): s is SerieHistorialEjercicio => Boolean(s));
+    if (cardioJsonSeries.length > 0) return cardioJsonSeries;
+
     const peso = numero(fila.peso);
     const reps = numero(fila.repeticiones);
     const carga0 = cargas[0]?.carga || null;
@@ -949,11 +1059,79 @@ function construirSeriesHistorial(
         ),
         carga: carga0,
         cargaI: cargaI0,
+        esCardio: false,
+        tiempoMin: 0,
+        velocidad: 0,
+        distancia: 0,
+        nivelCardio: 0,
+        intensidadNivel: 0,
+        cargaCardio: 0,
       },
     ];
   }
 
   return detalles.map((detalle, index) => {
+    const detJson = cargas[index] || {};
+    const esCardioSet = Boolean(esCardioEjercicio || detJson.esCardio || detalle.esCardio);
+    const estado = detJson.estado || detalle.estado || (detJson.tipo === 'fallo' ? 'fallo' : 'normal');
+    const tipo = detJson.tipo || detalle.tipo || 'normal';
+    const esNoHecha = estado === 'no_hecha';
+
+    if (esCardioSet) {
+      const tiempoTexto = detJson.tiempo ? String(detJson.tiempo) : detalle.tiempoCardio || '';
+      const tiempoMinRaw =
+        detJson.tiempoMin != null
+          ? numero(detJson.tiempoMin)
+          : parsearTiempoAMinutos(tiempoTexto);
+      const { velocidad: velocidadRaw, distancia: distanciaRaw } = resolverMedidasCardio({
+        tiempoMin: tiempoMinRaw,
+        velocidad: parsearNumeroCardio(detJson.velocidad ?? detalle.velocidad),
+        distancia: parsearNumeroCardio(detJson.distancia ?? detalle.distancia),
+        ritmo: detJson.ritmo || detalle.ritmo || '',
+      });
+      const nivelRaw = parsearNumeroCardio(detJson.nivelCardio ?? detalle.nivelCardio);
+      const intensidadStr = detJson.intensidad ? String(detJson.intensidad) : detalle.intensidad || '';
+      const intensidadNivelRaw = intensidadANivelNumerico(intensidadStr);
+
+      return {
+        setNum: detalle.setNum || index + 1,
+        pesoD: 0,
+        placasD: 0,
+        repsD: 0,
+        pesoI: 0,
+        placasI: 0,
+        repsI: 0,
+        rir: null,
+        nota: detalle.nota || '',
+        completado: esNoHecha ? false : Boolean(detalle.completado),
+        repsParciales: 0,
+        esDropset: false,
+        drops: [],
+        volumenKg: 0,
+        e1RM: 0,
+        volumenPlacas: 0,
+        e1RMPlacas: 0,
+        carga: null,
+        cargaI: null,
+        tipo,
+        estado,
+        repsMin: null,
+        repsMax: null,
+        esCardio: true,
+        tiempoCardio: tiempoTexto,
+        tiempoMin: esNoHecha ? 0 : tiempoMinRaw,
+        velocidad: esNoHecha ? 0 : velocidadRaw,
+        distancia: esNoHecha ? 0 : distanciaRaw,
+        ritmo: detJson.ritmo || detalle.ritmo || '',
+        nivelCardio: esNoHecha ? 0 : nivelRaw,
+        intensidad: intensidadStr,
+        intensidadNivel: esNoHecha ? 0 : intensidadNivelRaw,
+        cargaCardio: esNoHecha ? 0 : calcularCargaCardioSplit(tiempoMinRaw, intensidadStr),
+        modoTiempo: detJson.modoTiempo,
+        modoMetricaCardio: detJson.modoMetricaCardio,
+      };
+    }
+
     let pesoD = numero(detalle.pesoD);
     let repsD = numero(detalle.repsD);
 
@@ -1010,11 +1188,8 @@ function construirSeriesHistorial(
       0
     );
 
-    const estado = cargas[index]?.estado || detalle.estado || (cargas[index]?.tipo === 'fallo' ? 'fallo' : 'normal');
-    const tipo = cargas[index]?.tipo || detalle.tipo || 'normal';
     const repsMin = cargas[index]?.repsMin ?? detalle.repsMin ?? null;
     const repsMax = cargas[index]?.repsMax ?? detalle.repsMax ?? null;
-    const esNoHecha = estado === 'no_hecha';
 
     return {
       setNum: detalle.setNum || index + 1,
@@ -1048,6 +1223,13 @@ function construirSeriesHistorial(
       estado,
       repsMin,
       repsMax,
+      esCardio: false,
+      tiempoMin: 0,
+      velocidad: 0,
+      distancia: 0,
+      nivelCardio: 0,
+      intensidadNivel: 0,
+      cargaCardio: 0,
     };
   });
 }
@@ -1065,16 +1247,21 @@ function construirSesionHistorial(
     repeticiones: fila.repeticiones,
     peso: fila.peso,
     completado: Boolean(fila.completado),
+    detalles_json: fila.detalles_json,
   });
   let metadatosSesion: { origenSesion?: 'rutina' | 'solo_hoy'; ordenSesion?: number } = {};
+  let esCardioJson = false;
   try {
     const detalles = JSON.parse(fila.detalles_json || '[]');
     metadatosSesion = { origenSesion: detalles[0]?.origenSesion, ordenSesion: Number(detalles[0]?.ordenSesion) || undefined };
+    esCardioJson = Array.isArray(detalles) && detalles.some((d: any) => Boolean(d?.esCardio));
   } catch { /* Compatible con filas antiguas sin detalles JSON. */ }
 
+  const esCardio = parsed.esCardio || esCardioJson;
   const series = construirSeriesHistorial(
     fila,
     parsed.esUnilateral,
+    esCardio,
     parsed.detallesSets
   );
   if (series.length === 0) return null;
@@ -1087,6 +1274,11 @@ function construirSesionHistorial(
       serie.pesoI > 0 ||
       serie.placasI > 0 ||
       serie.repsI > 0 ||
+      serie.tiempoMin > 0 ||
+      serie.velocidad > 0 ||
+      serie.distancia > 0 ||
+      serie.nivelCardio > 0 ||
+      serie.intensidadNivel > 0 ||
       Boolean(serie.nota) ||
       serie.estado === 'fallo' ||
       serie.estado === 'no_hecha' ||
@@ -1115,8 +1307,60 @@ function construirSesionHistorial(
   let totalReps = 0;
   let volumenKg = 0;
 
+  let tiempoTotalMin = 0;
+  let mejorTiempoSplitMin = 0;
+  let sumaVelocidadPonderada = 0;
+  let pesoTiempoVel = 0;
+  let sumaVelocidadSimple = 0;
+  let conteoVel = 0;
+  let velocidadMax = 0;
+  let distanciaTotalKm = 0;
+  let sumaNivel = 0;
+  let conteoNivel = 0;
+  let sumaIntensidadPonderada = 0;
+  let pesoTiempoInt = 0;
+  let sumaIntensidadSimple = 0;
+  let conteoInt = 0;
+  let mejorNivelIntensidad = 0;
+  let intensidadMaxLabel = '';
+  let cargaCardio = 0;
+
   for (const serie of series) {
     if (serie.estado === 'no_hecha') continue;
+    if (esCardio || serie.esCardio) {
+      if (!serie.completado) continue;
+      tiempoTotalMin += serie.tiempoMin;
+      mejorTiempoSplitMin = Math.max(mejorTiempoSplitMin, serie.tiempoMin);
+      distanciaTotalKm += serie.distancia;
+      cargaCardio += serie.cargaCardio;
+      if (serie.velocidad > 0) {
+        velocidadMax = Math.max(velocidadMax, serie.velocidad);
+        sumaVelocidadSimple += serie.velocidad;
+        conteoVel++;
+        if (serie.tiempoMin > 0) {
+          sumaVelocidadPonderada += serie.velocidad * serie.tiempoMin;
+          pesoTiempoVel += serie.tiempoMin;
+        }
+      }
+      if (serie.nivelCardio > 0) {
+        sumaNivel += serie.nivelCardio;
+        conteoNivel++;
+      }
+      if (serie.intensidadNivel > 0) {
+        sumaIntensidadSimple += serie.intensidadNivel;
+        conteoInt++;
+        if (serie.tiempoMin > 0) {
+          sumaIntensidadPonderada += serie.intensidadNivel * serie.tiempoMin;
+          pesoTiempoInt += serie.tiempoMin;
+        }
+        if (serie.intensidadNivel >= mejorNivelIntensidad) {
+          mejorNivelIntensidad = serie.intensidadNivel;
+          intensidadMaxLabel = formatearIntensidadCardio(serie.intensidad, true);
+        }
+      }
+      continue;
+    }
+
     volumenKg += serie.volumenKg;
     mejorE1RM = Math.max(mejorE1RM, serie.e1RM);
     volumenPlacas += serie.volumenPlacas;
@@ -1170,6 +1414,21 @@ function construirSesionHistorial(
     }
   }
 
+  const velocidadMedia =
+    pesoTiempoVel > 0
+      ? Math.round((sumaVelocidadPonderada / pesoTiempoVel) * 10) / 10
+      : conteoVel > 0
+      ? Math.round((sumaVelocidadSimple / conteoVel) * 10) / 10
+      : 0;
+  const intensidadMedia =
+    pesoTiempoInt > 0
+      ? Math.round((sumaIntensidadPonderada / pesoTiempoInt) * 10) / 10
+      : conteoInt > 0
+      ? Math.round((sumaIntensidadSimple / conteoInt) * 10) / 10
+      : 0;
+  const nivelMedio =
+    conteoNivel > 0 ? Math.round((sumaNivel / conteoNivel) * 10) / 10 : 0;
+
   return {
     id: fila.id,
     registroId: registro.id,
@@ -1184,6 +1443,7 @@ function construirSesionHistorial(
       nombreDeRelacion(registro.planes_entrenamiento) ||
       null,
     esUnilateral: parsed.esUnilateral,
+    esCardio,
     series,
     seriesCompletadas,
     mejorPeso,
@@ -1197,6 +1457,15 @@ function construirSesionHistorial(
     mejorReps,
     totalReps,
     volumenKg,
+    tiempoTotalMin: Math.round(tiempoTotalMin * 100) / 100,
+    mejorTiempoSplitMin: Math.round(mejorTiempoSplitMin * 100) / 100,
+    velocidadMedia,
+    velocidadMax: Math.round(velocidadMax * 10) / 10,
+    distanciaTotalKm: Math.round(distanciaTotalKm * 100) / 100,
+    nivelMedio,
+    intensidadMedia,
+    intensidadMaxLabel,
+    cargaCardio: Math.round(cargaCardio * 10) / 10,
     notaEjercicio: notaEjercicio.trim(),
     notaSesion: parsearNotasSesion(registro.notas).nota,
     ...metadatosSesion,
@@ -1332,7 +1601,10 @@ export async function obtenerHistorialEjercicio(
     if (!registro || registro.id === registroActualId) continue;
     if (!registro.completado) continue;
 
-    const parsed = parsearEjercicioInfo({ nombre: fila.nombre });
+    const parsed = parsearEjercicioInfo({
+      nombre: fila.nombre,
+      detalles_json: fila.detalles_json,
+    });
     if (normalizarNombreEjercicio(parsed.nombreLimpio) !== objetivo) continue;
 
     filasUnicas.set(fila.id, fila);

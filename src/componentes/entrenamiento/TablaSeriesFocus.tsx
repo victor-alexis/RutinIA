@@ -11,9 +11,32 @@ import { Ionicons } from '@expo/vector-icons';
 import { fuentes, noir } from '../../constantes/colores';
 import { vibrarBoton } from '../../utilidades/hapticos';
 import { DROPSET_MAX_DROPS, calcularKgSugeridoDrop } from '../../constantes/entrenamiento';
-import type { CargaSerie, TipoCarga } from '../../tipos';
+import type {
+  CargaSerie,
+  ModoMetricaCardio,
+  ModoTiempoCardio,
+  TipoCarga,
+  TipoSerieRegistro,
+} from '../../tipos';
 import { formatearDetalleCarga } from '../../utilidades/cargasEjercicio';
 import { debeSugerirSubirCarga, estadoRangoRepeticiones } from '../../utilidades/calculadoraFuerza';
+import {
+  ZONAS_INTENSIDAD_CARDIO,
+  formatearDuracionCeldaCardio,
+  formatearIntensidadCardio,
+  obtenerZonaIntensidad,
+} from '../../utilidades/cardio';
+
+export type CampoFocoTabla =
+  | 'kg'
+  | 'reps'
+  | 'rir'
+  | 'parciales'
+  | 'pesoI'
+  | 'repsI'
+  | 'tiempo'
+  | 'metricaCardio'
+  | 'intensidad';
 
 interface SerieItem {
   id?: string;
@@ -31,8 +54,14 @@ interface SerieItem {
   previa?: string;
   repsParciales?: number;
   esRestPause?: boolean;
-  tipo?: 'normal' | 'calentamiento' | 'fallo';
+  tipo?: TipoSerieRegistro;
   estado?: 'normal' | 'fallo' | 'no_hecha';
+  tiempoCardio?: string;
+  velocidad?: string;
+  distancia?: string;
+  ritmo?: string;
+  nivelCardio?: string;
+  intensidad?: string;
   drops?: {
     orden: number;
     peso: string;
@@ -46,13 +75,14 @@ interface Props {
   ejIdx: number;
   series: SerieItem[];
   esUnilateral?: boolean;
+  esCardio?: boolean;
   nombreEjercicio?: string;
   focusCampoActivo?: {
     sIdx: number;
-    campo: 'kg' | 'reps' | 'rir' | 'parciales' | 'pesoI' | 'repsI';
+    campo: CampoFocoTabla;
     dropIdx?: number;
   } | null;
-  onFocusCampo: (sIdx: number, campo: 'kg' | 'reps' | 'rir' | 'parciales' | 'pesoI' | 'repsI', dropIdx?: number) => void;
+  onFocusCampo: (sIdx: number, campo: CampoFocoTabla, dropIdx?: number) => void;
   onToggleCompletado: (sIdx: number, dropIdx?: number) => void;
   onAnadirSerie: () => void;
   onEliminarSerie: (sIdx: number) => void;
@@ -65,15 +95,20 @@ interface Props {
   registrarNodoFoco?: (nodo: View | null) => void;
   modoKg?: TipoCarga;
   modoReps?: 'reps' | 'rango';
+  modoTiempo?: ModoTiempoCardio;
+  modoMetricaCardio?: ModoMetricaCardio;
   resumenEquipo?: string;
   onConfigurarCarga?: () => void;
   onCambiarModoKg?: (modo: TipoCarga) => void;
   onCambiarModoReps?: (modo: 'reps' | 'rango') => void;
+  onCambiarModoTiempo?: (modo: ModoTiempoCardio) => void;
+  onCambiarModoMetricaCardio?: (modo: ModoMetricaCardio) => void;
 }
 
 export default function TablaSeriesFocus({
   series,
   esUnilateral = false,
+  esCardio = false,
   nombreEjercicio,
   focusCampoActivo,
   onFocusCampo,
@@ -84,13 +119,19 @@ export default function TablaSeriesFocus({
   registrarNodoFoco,
   modoKg = 'kg',
   modoReps = 'reps',
+  modoTiempo = 'min',
+  modoMetricaCardio = 'velocidad',
   resumenEquipo,
   onConfigurarCarga,
   onCambiarModoKg,
   onCambiarModoReps,
+  onCambiarModoTiempo,
+  onCambiarModoMetricaCardio,
 }: Props) {
   const [menuSerieIdx, setMenuSerieIdx] = useState<number | null>(null);
-  const [dropdownColumna, setDropdownColumna] = useState<'kg' | 'reps' | 'rir' | 'estado' | null>(null);
+  const [dropdownColumna, setDropdownColumna] = useState<
+    'kg' | 'reps' | 'rir' | 'estado' | 'tiempo' | 'metricaCardio' | 'intensidad' | null
+  >(null);
   const [selectorRirSerieIdx, setSelectorRirSerieIdx] = useState<number | null>(null);
 
   const abrirMenu = (idx: number) => {
@@ -186,6 +227,14 @@ export default function TablaSeriesFocus({
     cerrarMenu();
   };
 
+  const handleToggleIntervalo = () => {
+    if (menuSerieIdx === null || !serieSeleccionada) return;
+    onActualizarSerie(menuSerieIdx, {
+      tipo: serieSeleccionada.tipo === 'intervalo' ? 'normal' : 'intervalo',
+    });
+    cerrarMenu();
+  };
+
   const handleEliminar = () => {
     if (menuSerieIdx === null) return;
     onEliminarSerie(menuSerieIdx);
@@ -209,8 +258,16 @@ export default function TablaSeriesFocus({
     reps: 'REPS',
     rango: 'RANGO',
   };
+  const labelMetricaCardio: Record<ModoMetricaCardio, { titulo: string; sub: string }> = {
+    velocidad: { titulo: 'VELOC.', sub: 'km/h' },
+    distancia: { titulo: 'DIST.', sub: 'km' },
+    nivel: { titulo: 'NIVEL', sub: 'resist. / incl.' },
+    ritmo: { titulo: 'RITMO', sub: 'min/km' },
+  };
 
-  const toggleDropdown = (col: 'kg' | 'reps' | 'rir' | 'estado') => {
+  const toggleDropdown = (
+    col: 'kg' | 'reps' | 'rir' | 'estado' | 'tiempo' | 'metricaCardio' | 'intensidad'
+  ) => {
     vibrarBoton(8);
     setSelectorRirSerieIdx(null);
     setDropdownColumna((prev) => (prev === col ? null : col));
@@ -267,7 +324,75 @@ export default function TablaSeriesFocus({
     <View style={styles.container}>
       <View style={styles.tableCard}>
         {/* Encabezado de Columnas */}
-        {esUnilateral ? (
+        {esCardio ? (
+          <View style={styles.headerRow}>
+            <Text style={[styles.headerCol, styles.colSet]}>SPLIT</Text>
+            <Text style={[styles.headerCol, styles.colPrevia]}>PREVIA</Text>
+
+            <Pressable
+              style={[styles.colInput, styles.headerColBtnStack, modoTiempo !== 'min' && styles.headerColBtnActivo]}
+              onPress={() => toggleDropdown('tiempo')}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel="Cambiar formato de tiempo del split"
+            >
+              <View style={styles.headerColTop}>
+                <Text style={[styles.headerCol, modoTiempo !== 'min' && styles.headerColTextActivo]}>
+                  {modoTiempo === 'mmss' ? 'RELOJ' : 'TIEMPO'}
+                </Text>
+                <Ionicons
+                  name={dropdownColumna === 'tiempo' ? 'chevron-up' : 'chevron-down'}
+                  size={8}
+                  color={modoTiempo !== 'min' ? noir.mint : 'rgba(255,255,255,0.42)'}
+                />
+              </View>
+              <Text style={styles.headerColSub}>{modoTiempo === 'mmss' ? 'mm:ss' : 'min / mm:ss'}</Text>
+            </Pressable>
+
+            <Pressable
+              style={[styles.colInput, styles.headerColBtnStack, modoMetricaCardio !== 'velocidad' && styles.headerColBtnActivo]}
+              onPress={() => toggleDropdown('metricaCardio')}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel="Cambiar métrica secundaria de cardio"
+            >
+              <View style={styles.headerColTop}>
+                <Text style={[styles.headerCol, modoMetricaCardio !== 'velocidad' && styles.headerColTextActivo]}>
+                  {labelMetricaCardio[modoMetricaCardio].titulo}
+                </Text>
+                <Ionicons
+                  name={dropdownColumna === 'metricaCardio' ? 'chevron-up' : 'chevron-down'}
+                  size={8}
+                  color={modoMetricaCardio !== 'velocidad' ? noir.mint : 'rgba(255,255,255,0.42)'}
+                />
+              </View>
+              <Text style={styles.headerColSub}>{labelMetricaCardio[modoMetricaCardio].sub}</Text>
+            </Pressable>
+
+            <Pressable
+              style={[styles.colRirHeader, styles.headerColBtnStack, dropdownColumna === 'intensidad' && styles.headerColBtnActivo]}
+              onPress={() => toggleDropdown('intensidad')}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel="Opciones de intensidad o zona cardíaca"
+            >
+              <View style={styles.headerColTop}>
+                <Text style={[styles.headerCol, dropdownColumna === 'intensidad' && styles.headerColTextActivo]}>
+                  INTENS.
+                </Text>
+                <Ionicons
+                  name={dropdownColumna === 'intensidad' ? 'chevron-up' : 'chevron-down'}
+                  size={8}
+                  color={dropdownColumna === 'intensidad' ? noir.mint : 'rgba(255,255,255,0.42)'}
+                />
+              </View>
+              <Text style={styles.headerColSub}>zona / rpe</Text>
+            </Pressable>
+
+            {renderEstadoHeader(false)}
+            <View style={styles.colMenuHeader} />
+          </View>
+        ) : esUnilateral ? (
           <View style={styles.headerRow}>
             <Text style={[styles.headerCol, styles.colSet]}>SET</Text>
             <Text style={[styles.headerCol, styles.colPreviaUni]}>PREVIA</Text>
@@ -420,6 +545,108 @@ export default function TablaSeriesFocus({
         )}
 
         {/* ── Dropdowns de columna ─────────────────────────────────────────────────── */}
+        {dropdownColumna === 'tiempo' && (
+          <View style={styles.colDropdown}>
+            {([
+              { modo: 'min' as const, label: 'Minutos (min)', sub: 'Entrada rápida de duración en minutos (ej. 15, 22.5)' },
+              { modo: 'mmss' as const, label: 'Reloj (mm:ss)', sub: 'Formato cronómetro minutos:segundos (ej. 15:30)' },
+            ]).map(({ modo, label, sub }) => (
+              <Pressable
+                key={modo}
+                style={[styles.colDropdownItem, modoTiempo === modo && styles.colDropdownItemActivo]}
+                onPress={() => {
+                  vibrarBoton(10);
+                  onCambiarModoTiempo?.(modo);
+                  setDropdownColumna(null);
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.colDropdownItemText, modoTiempo === modo && styles.colDropdownItemTextActivo]}>{label}</Text>
+                  <Text style={styles.colDropdownItemSub}>{sub}</Text>
+                </View>
+                {modoTiempo === modo && <Ionicons name="checkmark" size={14} color={noir.mint} />}
+              </Pressable>
+            ))}
+          </View>
+        )}
+
+        {dropdownColumna === 'metricaCardio' && (
+          <View style={styles.colDropdown}>
+            {([
+              { modo: 'velocidad' as const, label: 'Velocidad (km/h)', sub: 'Ideal para cinta, stepmill, bici o elíptica' },
+              { modo: 'distancia' as const, label: 'Distancia (km)', sub: 'Distancia recorrida en el split o bloque' },
+              { modo: 'nivel' as const, label: 'Nivel / Inclinación', sub: 'Nivel de resistencia en escaladora, bici o pendiente' },
+              { modo: 'ritmo' as const, label: 'Ritmo (min/km)', sub: 'Pace por kilómetro en carrera o remo' },
+            ]).map(({ modo, label, sub }) => (
+              <Pressable
+                key={modo}
+                style={[styles.colDropdownItem, modoMetricaCardio === modo && styles.colDropdownItemActivo]}
+                onPress={() => {
+                  vibrarBoton(10);
+                  onCambiarModoMetricaCardio?.(modo);
+                  setDropdownColumna(null);
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.colDropdownItemText, modoMetricaCardio === modo && styles.colDropdownItemTextActivo]}>{label}</Text>
+                  <Text style={styles.colDropdownItemSub}>{sub}</Text>
+                </View>
+                {modoMetricaCardio === modo && <Ionicons name="checkmark" size={14} color={noir.mint} />}
+              </Pressable>
+            ))}
+          </View>
+        )}
+
+        {dropdownColumna === 'intensidad' && serieEstado && indiceEstado !== null && (
+          <View style={styles.colDropdown}>
+            <View style={styles.estadoDropdownHead}>
+              <Text style={styles.estadoDropdownTitle}>
+                INTENSIDAD · SPLIT {String(serieEstado.setNum).padStart(2, '0')}
+              </Text>
+              <Text style={styles.estadoDropdownSub}>
+                Elige zona de esfuerzo cardíaco o introduce RPE (1–10)
+              </Text>
+            </View>
+            {ZONAS_INTENSIDAD_CARDIO.map((zona) => {
+              const activa = serieEstado.intensidad?.toUpperCase() === zona.codigo;
+              return (
+                <Pressable
+                  key={zona.codigo}
+                  style={[styles.colDropdownItem, activa && styles.colDropdownItemActivo]}
+                  onPress={() => {
+                    vibrarBoton(10);
+                    onActualizarSerie(indiceEstado, { intensidad: zona.codigo });
+                    setDropdownColumna(null);
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.colDropdownItemText, { color: activa ? zona.color : noir.text }]}>
+                      {zona.etiqueta}
+                    </Text>
+                    <Text style={styles.colDropdownItemSub}>{zona.descripcion}</Text>
+                  </View>
+                  {activa && <Ionicons name="checkmark" size={14} color={zona.color} />}
+                </Pressable>
+              );
+            })}
+            <View style={styles.colDropdownDivider} />
+            <Pressable
+              style={styles.colDropdownItem}
+              onPress={() => {
+                vibrarBoton(10);
+                setDropdownColumna(null);
+                onFocusCampo(indiceEstado, 'intensidad');
+              }}
+            >
+              <Ionicons name="keypad-outline" size={15} color={noir.info} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.colDropdownItemText}>Introducir RPE numérico (1–10)</Text>
+                <Text style={styles.colDropdownItemSub}>Escala de esfuerzo percibido con teclado</Text>
+              </View>
+            </Pressable>
+          </View>
+        )}
+
         {dropdownColumna === 'kg' && (
           <View style={styles.colDropdown}>
             {([
@@ -558,13 +785,13 @@ export default function TablaSeriesFocus({
           <View style={styles.colDropdown}>
             <View style={styles.estadoDropdownHead}>
               <Text style={styles.estadoDropdownTitle}>
-                ESTADO · SERIE {String(serieEstado.setNum).padStart(2, '0')}
+                ESTADO · {esCardio ? 'SPLIT' : 'SERIE'} {String(serieEstado.setNum).padStart(2, '0')}
               </Text>
               <Text style={styles.estadoDropdownSub}>
                 {serieEstado.estado === 'no_hecha'
                   ? 'No hecha (✕)'
                   : serieEstado.completado
-                  ? 'Completada (✓)'
+                  ? esCardio ? 'Completado (✓)' : 'Completada (✓)'
                   : 'Pendiente'}
               </Text>
             </View>
@@ -584,10 +811,12 @@ export default function TablaSeriesFocus({
               <Ionicons name="checkmark-circle" size={15} color={noir.mint} />
               <View style={{ flex: 1 }}>
                 <Text style={[styles.colDropdownItemText, serieEstado.completado && styles.colDropdownItemTextActivo]}>
-                  Completada (✓)
+                  {esCardio ? 'Completado (✓)' : 'Completada (✓)'}
                 </Text>
                 <Text style={styles.colDropdownItemSub}>
-                  Registra la serie como realizada en la sesión
+                  {esCardio
+                    ? 'Registra el split como realizado en la sesión'
+                    : 'Registra la serie como realizada en la sesión'}
                 </Text>
               </View>
               {serieEstado.completado && (
@@ -640,7 +869,9 @@ export default function TablaSeriesFocus({
                 >
                   <Ionicons name="checkmark-done" size={15} color={noir.info} />
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.colDropdownItemText}>Completar todas las series</Text>
+                    <Text style={styles.colDropdownItemText}>
+                      {esCardio ? 'Completar todos los splits' : 'Completar todas las series'}
+                    </Text>
                     <Text style={styles.colDropdownItemSub}>Marca ✓ en todas las filas del ejercicio</Text>
                   </View>
                 </Pressable>
@@ -658,6 +889,21 @@ export default function TablaSeriesFocus({
             const esFocusRir = focusCampoActivo?.sIdx === sIdx && focusCampoActivo?.campo === 'rir' && focusCampoActivo?.dropIdx === undefined;
             const esFocusPesoI = focusCampoActivo?.sIdx === sIdx && focusCampoActivo?.campo === 'pesoI' && focusCampoActivo?.dropIdx === undefined;
             const esFocusRepsI = focusCampoActivo?.sIdx === sIdx && focusCampoActivo?.campo === 'repsI' && focusCampoActivo?.dropIdx === undefined;
+            const esFocusTiempo = focusCampoActivo?.sIdx === sIdx && focusCampoActivo?.campo === 'tiempo' && focusCampoActivo?.dropIdx === undefined;
+            const esFocusMetricaCardio = focusCampoActivo?.sIdx === sIdx && focusCampoActivo?.campo === 'metricaCardio' && focusCampoActivo?.dropIdx === undefined;
+            const esFocusIntensidad = focusCampoActivo?.sIdx === sIdx && focusCampoActivo?.campo === 'intensidad' && focusCampoActivo?.dropIdx === undefined;
+            const zonaIntensidad = esCardio ? obtenerZonaIntensidad(s.intensidad) : null;
+            const intensidadLabel = s.intensidad
+              ? formatearIntensidadCardio(s.intensidad, true)
+              : 'Zona —';
+            const valorMetricaCardioActual =
+              modoMetricaCardio === 'velocidad'
+                ? s.velocidad || ''
+                : modoMetricaCardio === 'distancia'
+                ? s.distancia || ''
+                : modoMetricaCardio === 'nivel'
+                ? s.nivelCardio || ''
+                : s.ritmo || '';
             const filaEnfocada = focusCampoActivo?.sIdx === sIdx;
             const esObjetivo = primeraIncompleta === sIdx;
             const tieneParciales = Boolean(s.repsParciales && s.repsParciales > 0);
@@ -722,6 +968,7 @@ export default function TablaSeriesFocus({
                       styles.setNumBadge,
                       s.completado && styles.setNumBadgeDone,
                       s.tipo === 'calentamiento' && styles.setNumWarmup,
+                      s.tipo === 'intervalo' && styles.setNumIntervalo,
                       s.estado === 'no_hecha' && styles.setNumBadgeNoHecha,
                     ]}
                   >
@@ -730,18 +977,21 @@ export default function TablaSeriesFocus({
                         styles.setNumText,
                         s.completado && styles.setNumTextDone,
                         s.tipo === 'calentamiento' && styles.setNumTextWarmup,
+                        s.tipo === 'intervalo' && styles.setNumTextIntervalo,
                       ]}
                     >
                       {s.tipo === 'calentamiento'
                         ? 'W'
+                        : s.tipo === 'intervalo'
+                        ? 'INT'
                         : String(s.setNum).padStart(2, '0')}
                     </Text>
                   </Pressable>
 
                   {/* CARGA PREVIA */}
-                  <View style={esUnilateral ? styles.colPreviaUniBox : styles.colPreviaBox}>
+                  <View style={!esCardio && esUnilateral ? styles.colPreviaUniBox : styles.colPreviaBox}>
                     {s.previa ? (
-                      <Text style={styles.colPreviaText} numberOfLines={1}>
+                      <Text style={styles.colPreviaText} numberOfLines={2}>
                         {s.previa}
                       </Text>
                     ) : (
@@ -749,7 +999,89 @@ export default function TablaSeriesFocus({
                     )}
                   </View>
 
-                  {esUnilateral ? (
+                  {esCardio ? (
+                    <>
+                      {/* INPUT TIEMPO CARDIO */}
+                      <Pressable
+                        onPress={() => onFocusCampo(sIdx, 'tiempo')}
+                        style={[styles.inputBox, esFocusTiempo && styles.inputBoxActivo]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Tiempo del split ${s.setNum}`}
+                      >
+                        <Text
+                          style={[
+                            styles.inputText,
+                            !s.tiempoCardio && styles.inputPlaceholder,
+                            esFocusTiempo && styles.inputTextActivo,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {s.tiempoCardio
+                            ? formatearDuracionCeldaCardio(s.tiempoCardio, modoTiempo)
+                            : '0'}
+                        </Text>
+                      </Pressable>
+
+                      {/* INPUT MÉTRICA CARDIO (Velocidad / Distancia / Nivel / Ritmo) */}
+                      <Pressable
+                        onPress={() => onFocusCampo(sIdx, 'metricaCardio')}
+                        style={[styles.inputBox, esFocusMetricaCardio && styles.inputBoxActivo]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${labelMetricaCardio[modoMetricaCardio].titulo} del split ${s.setNum}`}
+                      >
+                        <Text
+                          style={[
+                            styles.inputText,
+                            !valorMetricaCardioActual && styles.inputPlaceholder,
+                            esFocusMetricaCardio && styles.inputTextActivo,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {valorMetricaCardioActual
+                            ? modoMetricaCardio === 'nivel'
+                              ? `Nv ${valorMetricaCardioActual}`
+                              : valorMetricaCardioActual
+                            : '0'}
+                        </Text>
+                      </Pressable>
+
+                      {/* PILL INTENSIDAD / ZONA DESPLEGABLE */}
+                      <Pressable
+                        onPress={() => {
+                          vibrarBoton(10);
+                          setDropdownColumna(null);
+                          setSelectorRirSerieIdx((prev) => (prev === sIdx ? null : sIdx));
+                        }}
+                        style={[
+                          styles.rirPillBtn,
+                          (esFocusIntensidad || selectorRirAbierto) && styles.rirBoxActivo,
+                          zonaIntensidad && {
+                            backgroundColor: `${zonaIntensidad.color}18`,
+                            borderColor: `${zonaIntensidad.color}55`,
+                          },
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Seleccionar intensidad para split ${s.setNum}`}
+                      >
+                        <Text
+                          style={[
+                            styles.rirPillText,
+                            !s.intensidad && styles.rirPlaceholder,
+                            (esFocusIntensidad || selectorRirAbierto) && styles.rirTextActivo,
+                            zonaIntensidad && { color: zonaIntensidad.color },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {intensidadLabel}
+                        </Text>
+                        <Ionicons
+                          name={selectorRirAbierto ? 'chevron-up' : 'chevron-down'}
+                          size={10}
+                          color={zonaIntensidad ? zonaIntensidad.color : 'rgba(255, 255, 255, 0.55)'}
+                        />
+                      </Pressable>
+                    </>
+                  ) : esUnilateral ? (
                     // Modo Unilateral: KG-D, REPS-D, KG-I, REPS-I
                     <>
                       {/* INPUT KG DERECHO */}
@@ -922,7 +1254,7 @@ export default function TablaSeriesFocus({
                   )}
 
                   {/* BOTONES ESTADO ✓ / ✕ */}
-                  <View style={esUnilateral ? styles.estadoActionsUni : styles.estadoActions}>
+                  <View style={!esCardio && esUnilateral ? styles.estadoActionsUni : styles.estadoActions}>
                     <Pressable
                       onPress={() => {
                         vibrarBoton(12);
@@ -988,8 +1320,51 @@ export default function TablaSeriesFocus({
                   {s.estado === 'no_hecha' && <View pointerEvents="none" style={styles.serieStrike} />}
                 </View>
 
-                {/* Selector inline rápido de RIR / Fallo para la serie */}
-                {selectorRirAbierto && (
+                {/* Selector inline rápido de Intensidad / Zona (Cardio) o RIR / Fallo (Fuerza) */}
+                {selectorRirAbierto && esCardio && (
+                  <View style={styles.rirPickerRow}>
+                    {ZONAS_INTENSIDAD_CARDIO.map((zona) => {
+                      const seleccionada = s.intensidad?.toUpperCase() === zona.codigo;
+                      return (
+                        <Pressable
+                          key={zona.codigo}
+                          onPress={() => {
+                            vibrarBoton(10);
+                            onActualizarSerie(sIdx, { intensidad: zona.codigo });
+                            setSelectorRirSerieIdx(null);
+                          }}
+                          style={[
+                            styles.rirChipOption,
+                            seleccionada && {
+                              backgroundColor: `${zona.color}24`,
+                              borderColor: zona.color,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.rirChipOptionText,
+                              { color: seleccionada ? zona.color : noir.platinum },
+                            ]}
+                          >
+                            {zona.etiqueta}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                    <Pressable
+                      onPress={() => {
+                        setSelectorRirSerieIdx(null);
+                        onFocusCampo(sIdx, 'intensidad');
+                      }}
+                      style={styles.rirChipOption}
+                    >
+                      <Ionicons name="keypad-outline" size={11} color={noir.info} />
+                      <Text style={[styles.rirChipOptionText, { color: noir.info }]}>RPE</Text>
+                    </Pressable>
+                  </View>
+                )}
+                {selectorRirAbierto && !esCardio && (
                   <View style={styles.rirPickerRow}>
                     <Pressable
                       onPress={() => seleccionarRirFila(sIdx, { fallo: true })}
@@ -1203,7 +1578,7 @@ export default function TablaSeriesFocus({
           })}
         </View>
 
-        {/* Añadir serie: acción secundaria de cristal, sin competir con el dock */}
+        {/* Añadir serie / split: acción secundaria de cristal, sin competir con el dock */}
         <Pressable
           onPress={() => {
             vibrarBoton(12);
@@ -1214,10 +1589,10 @@ export default function TablaSeriesFocus({
             pressed && styles.addSerieButtonPressed,
           ]}
           accessibilityRole="button"
-          accessibilityLabel="Añadir serie"
+          accessibilityLabel={esCardio ? 'Añadir split' : 'Añadir serie'}
         >
           <Ionicons name="add" size={14} color={noir.info} />
-          <Text style={styles.addSerieText}>Añadir serie</Text>
+          <Text style={styles.addSerieText}>{esCardio ? 'Añadir split' : 'Añadir serie'}</Text>
         </Pressable>
       </View>
 
@@ -1240,9 +1615,11 @@ export default function TablaSeriesFocus({
             >
               <View style={styles.menuHeader}>
                 <Text style={styles.menuKicker}>
-                  SERIE {String(serieSeleccionada?.setNum || 0).padStart(2, '0')}
+                  {esCardio ? 'SPLIT' : 'SERIE'} {String(serieSeleccionada?.setNum || 0).padStart(2, '0')}
                 </Text>
-                <Text style={styles.menuTitle}>Opciones de la serie</Text>
+                <Text style={styles.menuTitle}>
+                  {esCardio ? 'Opciones del split' : 'Opciones de la serie'}
+                </Text>
                 {Boolean(nombreEjercicio) && (
                   <Text style={styles.menuSubtitle} numberOfLines={1}>
                     {nombreEjercicio}
@@ -1250,64 +1627,89 @@ export default function TablaSeriesFocus({
                 )}
               </View>
 
-              <Text style={styles.menuSectionLabel}>TÉCNICA</Text>
+              {esCardio ? (
+                <>
+                  <Text style={styles.menuSectionLabel}>TIPO DE SPLIT</Text>
+                  <Pressable
+                    style={({ pressed }) => [styles.menuOption, pressed && { opacity: 0.72 }]}
+                    onPress={handleToggleIntervalo}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.menuOptionText}>
+                        {serieSeleccionada?.tipo === 'intervalo'
+                          ? 'Quitar marca de intervalo / sprint (INT)'
+                          : 'Intervalo / Sprint (INT)'}
+                      </Text>
+                      <Text style={styles.menuOptionSub}>
+                        {serieSeleccionada?.tipo === 'intervalo'
+                          ? 'Vuelve a bloque continuo estándar'
+                          : 'Destaca este split como intervalo o sprint de alta exigencia'}
+                      </Text>
+                    </View>
+                  </Pressable>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.menuSectionLabel}>TÉCNICA</Text>
 
-              <Pressable
-                style={({ pressed }) => [styles.menuOption, pressed && { opacity: 0.72 }]}
-                onPress={handleToggleParciales}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.menuOptionText}>
-                    {serieSeleccionada?.repsParciales
-                      ? `Repeticiones parciales · +${serieSeleccionada.repsParciales}p`
-                      : 'Repeticiones parciales'}
-                  </Text>
-                  <Text style={styles.menuOptionSub}>
-                    {serieSeleccionada?.repsParciales
-                      ? 'Toca para quitarlas'
-                      : 'Repeticiones extra después del fallo muscular'}
-                  </Text>
-                </View>
-              </Pressable>
+                  <Pressable
+                    style={({ pressed }) => [styles.menuOption, pressed && { opacity: 0.72 }]}
+                    onPress={handleToggleParciales}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.menuOptionText}>
+                        {serieSeleccionada?.repsParciales
+                          ? `Repeticiones parciales · +${serieSeleccionada.repsParciales}p`
+                          : 'Repeticiones parciales'}
+                      </Text>
+                      <Text style={styles.menuOptionSub}>
+                        {serieSeleccionada?.repsParciales
+                          ? 'Toca para quitarlas'
+                          : 'Repeticiones extra después del fallo muscular'}
+                      </Text>
+                    </View>
+                  </Pressable>
 
-              <Pressable
-                style={({ pressed }) => [
-                  styles.menuOption,
-                  !puedeAnadirDrop && styles.menuOptionDisabled,
-                  pressed && puedeAnadirDrop && { opacity: 0.72 },
-                ]}
-                onPress={handleAnadirDrop}
-                disabled={!puedeAnadirDrop}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.menuOptionText}>
-                    {puedeAnadirDrop
-                      ? dropsActuales.length > 0
-                        ? `Drop Set · añadir otro (${dropsActuales.length}/${DROPSET_MAX_DROPS})`
-                        : 'Drop Set'
-                      : 'Drop Set · límite alcanzado'}
-                  </Text>
-                  <Text style={styles.menuOptionSub}>
-                    Menos peso y más repeticiones, sin descanso
-                  </Text>
-                </View>
-              </Pressable>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.menuOption,
+                      !puedeAnadirDrop && styles.menuOptionDisabled,
+                      pressed && puedeAnadirDrop && { opacity: 0.72 },
+                    ]}
+                    onPress={handleAnadirDrop}
+                    disabled={!puedeAnadirDrop}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.menuOptionText}>
+                        {puedeAnadirDrop
+                          ? dropsActuales.length > 0
+                            ? `Drop Set · añadir otro (${dropsActuales.length}/${DROPSET_MAX_DROPS})`
+                            : 'Drop Set'
+                          : 'Drop Set · límite alcanzado'}
+                      </Text>
+                      <Text style={styles.menuOptionSub}>
+                        Menos peso y más repeticiones, sin descanso
+                      </Text>
+                    </View>
+                  </Pressable>
 
-              <Pressable
-                style={({ pressed }) => [styles.menuOption, pressed && { opacity: 0.72 }]}
-                onPress={handleToggleRestPause}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.menuOptionText}>
-                    {serieSeleccionada?.esRestPause ? 'Quitar Rest-Pause' : 'Rest-Pause'}
-                  </Text>
-                  <Text style={styles.menuOptionSub}>
-                    {serieSeleccionada?.esRestPause
-                      ? 'Vuelve a una serie convencional'
-                      : 'Mismo peso con un breve descanso'}
-                  </Text>
-                </View>
-              </Pressable>
+                  <Pressable
+                    style={({ pressed }) => [styles.menuOption, pressed && { opacity: 0.72 }]}
+                    onPress={handleToggleRestPause}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.menuOptionText}>
+                        {serieSeleccionada?.esRestPause ? 'Quitar Rest-Pause' : 'Rest-Pause'}
+                      </Text>
+                      <Text style={styles.menuOptionSub}>
+                        {serieSeleccionada?.esRestPause
+                          ? 'Vuelve a una serie convencional'
+                          : 'Mismo peso con un breve descanso'}
+                      </Text>
+                    </View>
+                  </Pressable>
+                </>
+              )}
 
               <Pressable
                 style={({ pressed }) => [styles.menuOption, pressed && { opacity: 0.72 }]}
@@ -1316,13 +1718,17 @@ export default function TablaSeriesFocus({
                 <View style={{ flex: 1 }}>
                   <Text style={styles.menuOptionText}>
                     {serieSeleccionada?.tipo === 'calentamiento'
-                      ? 'Quitar serie de calentamiento (W)'
+                      ? esCardio
+                        ? 'Quitar split de calentamiento (W)'
+                        : 'Quitar serie de calentamiento (W)'
+                      : esCardio
+                      ? 'Split de calentamiento (W)'
                       : 'Serie de calentamiento (W)'}
                   </Text>
                   <Text style={styles.menuOptionSub}>
                     {serieSeleccionada?.tipo === 'calentamiento'
-                      ? 'Vuelve a contar como serie efectiva'
-                      : 'Marca la serie como aproximación previa'}
+                      ? 'Vuelve a contar como bloque principal'
+                      : 'Marca la fila como calentamiento previo'}
                   </Text>
                 </View>
               </Pressable>
@@ -1337,7 +1743,7 @@ export default function TablaSeriesFocus({
               >
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.menuOptionText, { color: '#F08A9B' }]}>
-                    Eliminar serie
+                    {esCardio ? 'Eliminar split' : 'Eliminar serie'}
                   </Text>
                   <Text style={styles.menuOptionSub}>Se puede deshacer</Text>
                 </View>
@@ -1542,6 +1948,10 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 209, 102, 0.12)',
     borderColor: 'rgba(255, 209, 102, 0.36)',
   },
+  setNumIntervalo: {
+    backgroundColor: 'rgba(92, 200, 255, 0.14)',
+    borderColor: 'rgba(92, 200, 255, 0.42)',
+  },
   setNumText: {
     color: noir.platinum,
     fontFamily: fuentes.black,
@@ -1553,6 +1963,10 @@ const styles = StyleSheet.create({
   },
   setNumTextWarmup: {
     color: noir.champagne,
+  },
+  setNumTextIntervalo: {
+    color: '#8AD9FF',
+    fontSize: 9,
   },
   colPreviaBox: {
     width: 60,

@@ -202,7 +202,42 @@ export function formatearPreviaSerie(serie: {
   repsI?: string;
   carga?: CargaSerie;
   cargaI?: CargaSerie;
+  esCardio?: boolean;
+  tiempoCardio?: string;
+  velocidad?: string;
+  distancia?: string;
+  ritmo?: string;
+  nivelCardio?: string;
+  intensidad?: string;
 }): string | undefined {
+  if (
+    serie.esCardio ||
+    serie.tiempoCardio ||
+    serie.velocidad ||
+    serie.distancia ||
+    serie.ritmo ||
+    serie.nivelCardio ||
+    serie.intensidad
+  ) {
+    const partes: string[] = [];
+    if (serie.tiempoCardio) {
+      partes.push(serie.tiempoCardio.includes(':') ? serie.tiempoCardio : `${serie.tiempoCardio}m`);
+    }
+    if (serie.velocidad) {
+      partes.push(`${serie.velocidad} km/h`);
+    } else if (serie.distancia) {
+      partes.push(`${serie.distancia} km`);
+    } else if (serie.nivelCardio) {
+      partes.push(`Nv ${serie.nivelCardio}`);
+    } else if (serie.ritmo) {
+      partes.push(`${serie.ritmo}/km`);
+    }
+    if (serie.intensidad) {
+      partes.push(serie.intensidad.toUpperCase().startsWith('Z') ? serie.intensidad.toUpperCase() : `RPE ${serie.intensidad}`);
+    }
+    return partes.length > 0 ? partes.join(' · ') : undefined;
+  }
+
   const tienePlacas =
     serie.carga?.tipo === 'placas' && Math.max(0, Math.floor(serie.carga.placas || 0)) > 0;
   const tienePlacasI =

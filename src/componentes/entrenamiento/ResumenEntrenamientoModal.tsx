@@ -12,8 +12,12 @@ import { obtenerGifEjercicio } from '../../servicios/ejerciciosGifs';
 import { parsearEjercicioInfo } from '../../utilidades/ejercicios';
 import { formatearTiempoTexto } from '../../utilidades/temporizador';
 import { useLayout } from '../../hooks/useLayout';
-import type { CargaSerie } from '../../tipos';
+import type { CargaSerie, TipoSerieRegistro } from '../../tipos';
 import { formatearDetalleCarga } from '../../utilidades/cargasEjercicio';
+import {
+  formatearIntensidadCardio,
+  formatearTiempoCardioCompacto,
+} from '../../utilidades/cardio';
 
 export type SerieResumen = {
   peso: string;
@@ -24,22 +28,33 @@ export type SerieResumen = {
   cargaI?: CargaSerie;
   completado?: boolean;
   estado?: 'normal' | 'fallo' | 'no_hecha';
-  tipo?: 'normal' | 'calentamiento' | 'fallo';
+  tipo?: TipoSerieRegistro;
   repsMin?: number;
   repsMax?: number;
   rir: string;
   nota: string;
+  esCardio?: boolean;
+  tiempoCardio?: string;
+  velocidad?: string;
+  distancia?: string;
+  ritmo?: string;
+  nivelCardio?: string;
+  intensidad?: string;
 };
 
 export type EjercicioResumen = {
   id: string;
   nombre: string;
   esUnilateral: boolean;
+  esCardio?: boolean;
   seriesTotal: number;
   seriesCompletadas: number;
   seriesNoHechas: number;
   pesoMaximo: number;
   repsMaximas: number;
+  tiempoTotalMin?: number;
+  velocidadMedia?: number;
+  intensidadResumen?: string;
   tieneSobrecarga: boolean;
   notaEjercicio: string;
   origenSesion?: 'rutina' | 'solo_hoy';
@@ -80,10 +95,34 @@ type Props = {
 
 function formatearResumenSerie(
   serie: SerieResumen,
-  esUnilateral: boolean
+  esUnilateral: boolean,
+  esCardio = false
 ): { texto: string; tieneContenido: boolean } {
   if (serie.estado === 'no_hecha') {
     return { texto: 'No hecha', tieneContenido: true };
+  }
+
+  if (esCardio || serie.esCardio) {
+    const partes: string[] = [];
+    if (serie.tipo === 'intervalo') partes.push('Intervalo');
+    else if (serie.tipo === 'calentamiento') partes.push('Calent.');
+    if (serie.tiempoCardio) {
+      partes.push(
+        serie.tiempoCardio.includes(':') ? serie.tiempoCardio : `${serie.tiempoCardio} min`
+      );
+    }
+    if (serie.velocidad) partes.push(`${serie.velocidad} km/h`);
+    if (serie.distancia) partes.push(`${serie.distancia} km`);
+    if (serie.nivelCardio) partes.push(`Nv ${serie.nivelCardio}`);
+    if (serie.ritmo) partes.push(`${serie.ritmo}/km`);
+    if (serie.intensidad) partes.push(formatearIntensidadCardio(serie.intensidad, true));
+
+    const texto = partes.join(' · ');
+    const tieneContenido = Boolean(texto || serie.completado || serie.nota);
+    return {
+      texto: texto || (serie.completado ? 'Completado' : 'Pendiente'),
+      tieneContenido,
+    };
   }
 
   const carga = serie.carga;
@@ -565,18 +604,39 @@ export default function ResumenEntrenamientoModal({
                               </Text>
 
                               <View style={styles.exerciseBadgesRow}>
-                                {ej.pesoMaximo > 0 && (
-                                  <View style={styles.maxChip}>
-                                    <Ionicons name="barbell-outline" size={9} color={noir.champagne} />
-                                    <Text style={styles.maxChipText}>
-                                      Máx {ej.pesoMaximo} kg × {ej.repsMaximas}
-                                    </Text>
-                                  </View>
-                                )}
-                                {ej.esUnilateral && (
-                                  <View style={styles.unilateralBadge}>
-                                    <Text style={styles.unilateralBadgeText}>D/I</Text>
-                                  </View>
+                                {ej.esCardio ? (
+                                  Boolean(ej.tiempoTotalMin || ej.velocidadMedia || ej.intensidadResumen) && (
+                                    <View style={styles.maxChip}>
+                                      <Ionicons name="stopwatch-outline" size={9} color={noir.champagne} />
+                                      <Text style={styles.maxChipText}>
+                                        {[
+                                          ej.tiempoTotalMin
+                                            ? formatearTiempoCardioCompacto(ej.tiempoTotalMin)
+                                            : '',
+                                          ej.velocidadMedia ? `${ej.velocidadMedia} km/h` : '',
+                                          ej.intensidadResumen || '',
+                                        ]
+                                          .filter(Boolean)
+                                          .join(' · ')}
+                                      </Text>
+                                    </View>
+                                  )
+                                ) : (
+                                  <>
+                                    {ej.pesoMaximo > 0 && (
+                                      <View style={styles.maxChip}>
+                                        <Ionicons name="barbell-outline" size={9} color={noir.champagne} />
+                                        <Text style={styles.maxChipText}>
+                                          Máx {ej.pesoMaximo} kg × {ej.repsMaximas}
+                                        </Text>
+                                      </View>
+                                    )}
+                                    {ej.esUnilateral && (
+                                      <View style={styles.unilateralBadge}>
+                                        <Text style={styles.unilateralBadgeText}>D/I</Text>
+                                      </View>
+                                    )}
+                                  </>
                                 )}
                                 {ej.tieneSobrecarga && (
                                   <View style={styles.prBadge}>
@@ -670,7 +730,7 @@ export default function ResumenEntrenamientoModal({
                                         esFallo && styles.setChipIndexFallo,
                                       ]}
                                     >
-                                      S{sIdx + 1}
+                                      {ej.esCardio ? `Sp${sIdx + 1}` : `S${sIdx + 1}`}
                                     </Text>
                                     <Text
                                       style={[
@@ -728,15 +788,89 @@ export default function ResumenEntrenamientoModal({
                                     {serie.cargaI ? ` · I: ${formatearDetalleCarga(serie.cargaI)}` : ''}
                                   </Text>
                                 )}
-                                <View style={styles.editSerieHeader}>
-                                  <View style={styles.editSerieBadge}>
-                                    <Text style={styles.editSerieBadgeText}>S{sIdx + 1}</Text>
+                                  <View style={styles.editSerieHeader}>
+                                    <View style={styles.editSerieBadge}>
+                                      <Text style={styles.editSerieBadgeText}>
+                                        {ej.esCardio ? `Sp${sIdx + 1}` : `S${sIdx + 1}`}
+                                      </Text>
+                                    </View>
+                                    <Text style={styles.editSerieHint}>
+                                      {ej.esCardio
+                                        ? 'Ajusta los datos de este split'
+                                        : 'Ajusta solo los datos de esta serie'}
+                                    </Text>
                                   </View>
-                                  <Text style={styles.editSerieHint}>
-                                    Ajusta solo los datos de esta serie
-                                  </Text>
-                                </View>
-                                {ej.esUnilateral ? (
+                                  {ej.esCardio ? (
+                                    <View style={styles.editFieldsGrid}>
+                                      <View style={styles.editField}>
+                                        <Text style={styles.editFieldLabel}>TIEMPO (M)</Text>
+                                        <TextInput
+                                          value={serie.tiempoCardio || ''}
+                                          onChangeText={(valor) => actualizarSerieDraft(ej.id, sIdx, 'tiempoCardio', valor)}
+                                          placeholder="min o mm:ss"
+                                          placeholderTextColor="rgba(255,255,255,0.25)"
+                                          keyboardType="numbers-and-punctuation"
+                                          style={styles.editFieldInput}
+                                        />
+                                      </View>
+                                      <View style={styles.editField}>
+                                        <Text style={styles.editFieldLabel}>VEL. (KM/H)</Text>
+                                        <TextInput
+                                          value={serie.velocidad || ''}
+                                          onChangeText={(valor) => actualizarSerieDraft(ej.id, sIdx, 'velocidad', valor)}
+                                          placeholder="km/h"
+                                          placeholderTextColor="rgba(255,255,255,0.25)"
+                                          keyboardType="decimal-pad"
+                                          inputMode="decimal"
+                                          style={styles.editFieldInput}
+                                        />
+                                      </View>
+                                      <View style={styles.editField}>
+                                        <Text style={styles.editFieldLabel}>DIST. (KM)</Text>
+                                        <TextInput
+                                          value={serie.distancia || ''}
+                                          onChangeText={(valor) => actualizarSerieDraft(ej.id, sIdx, 'distancia', valor)}
+                                          placeholder="km"
+                                          placeholderTextColor="rgba(255,255,255,0.25)"
+                                          keyboardType="decimal-pad"
+                                          inputMode="decimal"
+                                          style={styles.editFieldInput}
+                                        />
+                                      </View>
+                                      <View style={styles.editField}>
+                                        <Text style={styles.editFieldLabel}>RITMO (MIN/KM)</Text>
+                                        <TextInput
+                                          value={serie.ritmo || ''}
+                                          onChangeText={(valor) => actualizarSerieDraft(ej.id, sIdx, 'ritmo', valor)}
+                                          placeholder="5:30"
+                                          placeholderTextColor="rgba(255,255,255,0.25)"
+                                          keyboardType="numbers-and-punctuation"
+                                          style={styles.editFieldInput}
+                                        />
+                                      </View>
+                                      <View style={styles.editField}>
+                                        <Text style={styles.editFieldLabel}>NIVEL</Text>
+                                        <TextInput
+                                          value={serie.nivelCardio || ''}
+                                          onChangeText={(valor) => actualizarSerieDraft(ej.id, sIdx, 'nivelCardio', valor)}
+                                          placeholder="Nivel"
+                                          placeholderTextColor="rgba(255,255,255,0.25)"
+                                          keyboardType="decimal-pad"
+                                          style={styles.editFieldInput}
+                                        />
+                                      </View>
+                                      <View style={styles.editField}>
+                                        <Text style={styles.editFieldLabel}>INTENS.</Text>
+                                        <TextInput
+                                          value={serie.intensidad || ''}
+                                          onChangeText={(valor) => actualizarSerieDraft(ej.id, sIdx, 'intensidad', valor)}
+                                          placeholder="Z1-Z5"
+                                          placeholderTextColor="rgba(255,255,255,0.25)"
+                                          style={styles.editFieldInput}
+                                        />
+                                      </View>
+                                    </View>
+                                  ) : ej.esUnilateral ? (
                                   <View style={styles.editFieldsGrid}>
                                     <View style={styles.editField}>
                                       <Text style={styles.editFieldLabel}>D · KG</Text>

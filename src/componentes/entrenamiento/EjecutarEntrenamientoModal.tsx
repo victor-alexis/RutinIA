@@ -51,7 +51,12 @@ import {
   parsearNotasSesion,
 } from '../../utilidades/notasSesion';
 import { nombreDia } from '../../utilidades/fechas';
-import { Registro, CargaSerie, TipoCarga } from '../../tipos';
+import { Registro, CargaSerie, TipoCarga, TipoSerieRegistro, ModoTiempoCardio, ModoMetricaCardio } from '../../tipos';
+import {
+  esEjercicioCardio, intensidadANivelNumerico, parsearNumeroCardio,
+  parsearTiempoAMinutos, resolverMedidasCardio, formatearNumeroCardio,
+} from '../../utilidades/cardio';
+import { obtenerGifEjercicio } from '../../servicios/ejerciciosGifs';
 import { calcularKgSugeridoDrop } from '../../constantes/entrenamiento';
 import { leerPreferenciasCarga, guardarPreferenciaCarga, normalizarPreferenciaCarga, PREFERENCIA_CARGA_POR_DEFECTO, normalizarNombreParaPreferencia, calcularKgDesdeCarga, convertirCargaAModo, formatearPreviaSerie, inferirTipoCargaDesdeSeries, recalcularPesoDeCarga } from '../../utilidades/cargasEjercicio';
 import {
@@ -91,6 +96,12 @@ export type DropItemEjecucion = {
   rir?: string;
 };
 export type SerieEjecucion = {
+  tiempoCardio?: string;
+  velocidad?: string;
+  distancia?: string;
+  ritmo?: string;
+  nivelCardio?: string;
+  intensidad?: string;
   id: string;
   peso: string;
   reps: string;
@@ -110,10 +121,13 @@ export type SerieEjecucion = {
   esDropset: boolean;
   esRestPause: boolean;
   drops: DropItemEjecucion[];
-  tipo?: 'normal' | 'calentamiento' | 'fallo';
+  tipo?: TipoSerieRegistro;
   estado?: 'normal' | 'fallo' | 'no_hecha';
 };
 export type EjercicioState = {
+  esCardio?: boolean;
+  modoTiempo?: ModoTiempoCardio;
+  modoMetricaCardio?: ModoMetricaCardio;
   id: string;
   nombre: string;
   esUnilateral: boolean;
@@ -128,6 +142,12 @@ export type EjercicioState = {
   modoReps?: 'reps' | 'rango';
 };
 type SerieHistorica = {
+  tiempoCardio?: string;
+  velocidad?: string;
+  distancia?: string;
+  ritmo?: string;
+  nivelCardio?: string;
+  intensidad?: string;
   peso: string;
   reps: string;
   pesoI?: string;
@@ -158,6 +178,7 @@ function tieneDatosSerieHistorica(series: SerieHistorica[]): boolean {
       Boolean(s.pesoI) ||
       Boolean(s.reps) ||
       Boolean(s.repsI) ||
+      Boolean(s.tiempoCardio || s.velocidad || s.distancia || s.ritmo || s.nivelCardio || s.intensidad) ||
       (s.carga?.tipo === 'placas' && (s.carga.placas || 0) > 0) ||
       (s.cargaI?.tipo === 'placas' && (s.cargaI.placas || 0) > 0)
   );
@@ -171,6 +192,12 @@ function construirHistoricoDesdeSesion(sesion: SesionHistorialEjercicio): Histor
   return {
     fechaFormateada,
     series: seriesFiltradas.map((s) => ({
+      tiempoCardio: s.tiempoCardio || '',
+      velocidad: s.velocidad > 0 ? String(s.velocidad) : '',
+      distancia: s.distancia > 0 ? String(s.distancia) : '',
+      ritmo: s.ritmo || '',
+      nivelCardio: s.nivelCardio > 0 ? String(s.nivelCardio) : '',
+      intensidad: s.intensidad || '',
       peso: s.pesoD > 0 ? String(s.pesoD) : '',
       pesoI: s.pesoI > 0 ? String(s.pesoI) : '',
       reps: s.repsD > 0 ? String(s.repsD) : '',
@@ -233,6 +260,46 @@ function inferirEjercicioActivo(ejercicios: EjercicioState[]): number {
 }
 function generarIdTemporal(): string {
   return `${Date.now()}.${Math.random().toString(36).slice(2, 9)}`;
+}
+function detectarCardio(nombre: string, explicito?: boolean): boolean {
+  return esEjercicioCardio(nombre, obtenerGifEjercicio(nombre), explicito);
+}
+
+function campoMetricaCardio(modo?: ModoMetricaCardio): 'velocidad' | 'distancia' | 'ritmo' | 'nivelCardio' {
+  return modo === 'nivel' ? 'nivelCardio' : modo || 'velocidad';
+}
+
+function inferirModoCardio(serie?: Pick<SerieEjecucion, 'velocidad' | 'distancia' | 'ritmo' | 'nivelCardio'>): ModoMetricaCardio {
+  if (serie?.ritmo) return 'ritmo';
+  if (serie?.distancia) return 'distancia';
+  if (serie?.nivelCardio) return 'nivel';
+  return 'velocidad';
+}
+
+function serializarSeries(ej: EjercicioState, ordenSesion: number): string {
+  const esCardio = detectarCardio(ej.nombre, ej.esCardio);
+  return JSON.stringify(ej.series.map((s) => ({
+    carga: esCardio ? null : s.carga || null,
+    cargaI: esCardio ? null : s.cargaI || null,
+    estado: s.estado || 'normal',
+    tipo: s.tipo || 'normal',
+    repsMin: s.repsMin ?? null,
+    repsMax: s.repsMax ?? null,
+    esRestPause: Boolean(s.esRestPause),
+    origenSesion: ej.origenSesion || 'rutina',
+    ordenSesion,
+    ...(esCardio ? {
+      esCardio: true,
+      tiempo: s.tiempoCardio || '',
+      velocidad: s.velocidad || '',
+      distancia: s.distancia || '',
+      ritmo: s.ritmo || '',
+      nivelCardio: s.nivelCardio || '',
+      intensidad: s.intensidad || '',
+      modoTiempo: ej.modoTiempo || 'min',
+      modoMetricaCardio: ej.modoMetricaCardio || 'velocidad',
+    } : {}),
+  })));
 }
 function crearSerieVacia(): SerieEjecucion {
   return {
@@ -563,6 +630,7 @@ export default function EjecutarEntrenamientoModal({
       if (!esModoResumen && borradorPrevio && borradorPrevio.ejerciciosState && borradorPrevio.ejerciciosState.length > 0) {
         parsedEjercicios = borradorPrevio.ejerciciosState.map((ej) => ({
           ...ej,
+          esCardio: detectarCardio(ej.nombre, ej.esCardio),
           esUnilateral: ej.esUnilateral ?? parsearEjercicioInfo({ nombre: ej.nombre }).esUnilateral,
           series: ej.series.map((s) => {
             const estado = s.estado || (s.tipo === 'fallo' ? 'fallo' : 'normal');
@@ -665,12 +733,21 @@ export default function EjecutarEntrenamientoModal({
               tipo: (cargasGuardadas[i] as any)?.tipo || sDetail?.tipo || 'normal',
               repsMin: (cargasGuardadas[i] as any)?.repsMin ?? sDetail?.repsMin ?? undefined,
               repsMax: (cargasGuardadas[i] as any)?.repsMax ?? sDetail?.repsMax ?? undefined,
+              tiempoCardio: sDetail?.tiempoCardio || (cargasGuardadas[i] as any)?.tiempo || '',
+              velocidad: sDetail?.velocidad || (cargasGuardadas[i] as any)?.velocidad || '',
+              distancia: sDetail?.distancia || (cargasGuardadas[i] as any)?.distancia || '',
+              ritmo: sDetail?.ritmo || (cargasGuardadas[i] as any)?.ritmo || '',
+              nivelCardio: sDetail?.nivelCardio || (cargasGuardadas[i] as any)?.nivelCardio || '',
+              intensidad: sDetail?.intensidad || (cargasGuardadas[i] as any)?.intensidad || '',
             };
           });
           return {
             id: e.id,
             nombre: parsed.nombreLimpio,
-            esUnilateral: parsed.esUnilateral,
+            esCardio: detectarCardio(parsed.nombreLimpio, parsed.esCardio),
+            esUnilateral: !parsed.esCardio && parsed.esUnilateral,
+            modoTiempo: (cargasGuardadas[0] as any)?.modoTiempo || (seriesArray[0]?.tiempoCardio?.includes(':') ? 'mmss' : 'min'),
+            modoMetricaCardio: (cargasGuardadas[0] as any)?.modoMetricaCardio || inferirModoCardio(seriesArray[0]),
             series: seriesArray,
             sustituye_a_nombre: parsed.sustituyeANombre || (e as any).sustituye_a_nombre || null,
             sustituye_a_ejercicio_id: (e as any).sustituye_a_ejercicio_id || null,
@@ -722,6 +799,12 @@ export default function EjecutarEntrenamientoModal({
               .map((ds) => {
                 const detalleCarga = cargasPrevias[ds.setNum - 1];
                 return {
+                  tiempoCardio: ds.tiempoCardio || '',
+                  velocidad: ds.velocidad || '',
+                  distancia: ds.distancia || '',
+                  ritmo: ds.ritmo || '',
+                  nivelCardio: ds.nivelCardio || '',
+                  intensidad: ds.intensidad || '',
                   peso: ds.pesoD || (ePrev.peso ? ePrev.peso.toString() : ''),
                   pesoI: ds.pesoI || '',
                   reps: ds.repsD || (ePrev.repeticiones ? ePrev.repeticiones.toString() : ''),
@@ -912,7 +995,7 @@ export default function EjecutarEntrenamientoModal({
     const hist = historialMap[claveHistorialEjercicio(ejActivo.nombre)] ?? historialMap[ejActivo.nombre];
     return ejActivo.series.map((s, sIdx) => {
       const prevSet = hist?.series[sIdx];
-      const previaStr = prevSet ? formatearPreviaSerie(prevSet) : undefined;
+      const previaStr = prevSet ? formatearPreviaSerie({ ...prevSet, esCardio: ejActivo.esCardio }) : undefined;
       return {
         id: s.id,
         setNum: sIdx + 1,
@@ -925,6 +1008,12 @@ export default function EjecutarEntrenamientoModal({
         carga: s.carga,
         cargaI: s.cargaI,
         rir: s.rir,
+        tiempoCardio: s.tiempoCardio,
+        velocidad: s.velocidad,
+        distancia: s.distancia,
+        ritmo: s.ritmo,
+        nivelCardio: s.nivelCardio,
+        intensidad: s.intensidad,
         completado: s.completado,
         previa: previaStr,
         repsParciales: s.repsParciales,
@@ -941,6 +1030,16 @@ export default function EjecutarEntrenamientoModal({
       };
     });
   }, [ejActivo, historialMap]);
+  const esCardioActivo = Boolean(ejActivo && detectarCardio(ejActivo.nombre, ejActivo.esCardio));
+  const modoTiempoActivo = ejActivo?.modoTiempo || 'min';
+  const modoMetricaActivo = ejActivo?.modoMetricaCardio || 'velocidad';
+  const cambiarModoCardio = (cambio: Partial<Pick<EjercicioState, 'modoTiempo' | 'modoMetricaCardio'>>) => {
+    setEjerciciosState((prev) => {
+      const next = prev.map((ej, i) => i === indexValido ? { ...ej, ...cambio } : ej);
+      guardarDraftAuto(next);
+      return next;
+    });
+  };
   const seriesCompletadasActivo = ejActivo
     ? ejActivo.series.filter((s) => s.completado && s.estado !== 'no_hecha').length
     : 0;
@@ -1347,6 +1446,12 @@ export default function EjecutarEntrenamientoModal({
               reps: ultimaSerie ? ultimaSerie.reps : '',
               pesoI: ultimaSerie ? ultimaSerie.pesoI : '',
               repsI: ultimaSerie ? ultimaSerie.repsI : '',
+              tiempoCardio: ultimaSerie?.tiempoCardio || '',
+              velocidad: ultimaSerie?.velocidad || '',
+              distancia: ultimaSerie?.distancia || '',
+              ritmo: ultimaSerie?.ritmo || '',
+              nivelCardio: ultimaSerie?.nivelCardio || '',
+              intensidad: ultimaSerie?.intensidad || '',
               repsMin: ultimaSerie?.repsMin,
               repsMax: ultimaSerie?.repsMax,
               carga: ultimaSerie?.carga ? { ...ultimaSerie.carga } : undefined,
@@ -1509,10 +1614,11 @@ export default function EjecutarEntrenamientoModal({
       return;
     }
     if (sIdx + 1 < ej.series.length) {
-      setFocusTeclado({ ejIdx, sIdx: sIdx + 1, campo: 'peso' });
+      setFocusTeclado({ ejIdx, sIdx: sIdx + 1, campo: detectarCardio(ej.nombre, ej.esCardio) ? 'tiempo' : 'peso' });
     } else if (ejIdx + 1 < ejerciciosState.length) {
       seleccionarEjercicioActivo(ejIdx + 1);
-      setFocusTeclado({ ejIdx: ejIdx + 1, sIdx: 0, campo: 'peso' });
+      const siguiente = ejerciciosState[ejIdx + 1];
+      setFocusTeclado({ ejIdx: ejIdx + 1, sIdx: 0, campo: detectarCardio(siguiente.nombre, siguiente.esCardio) ? 'tiempo' : 'peso' });
     } else {
       setFocusTeclado(null);
     }
@@ -1522,6 +1628,12 @@ export default function EjecutarEntrenamientoModal({
     const { ejIdx, sIdx, campo, dropIdx } = focusTeclado;
     const ej = ejerciciosState[ejIdx];
     if (!ej) return;
+    if (detectarCardio(ej.nombre, ej.esCardio)) {
+      if (campo === 'tiempo') setFocusTeclado({ ejIdx, sIdx, campo: 'metricaCardio' });
+      else if (campo === 'metricaCardio') setFocusTeclado({ ejIdx, sIdx, campo: 'intensidad' });
+      else pasarASiguienteSerie(ejIdx, sIdx);
+      return;
+    }
     if (dropIdx !== undefined) {
       if (campo === 'peso') {
         setFocusTeclado({ ejIdx, sIdx, campo: 'reps', dropIdx });
@@ -1590,6 +1702,9 @@ export default function EjecutarEntrenamientoModal({
     const ej = ejerciciosState[ejIdx];
     const serie = ej?.series[sIdx];
     if (!serie) return '';
+    if (campo === 'tiempo') return serie.tiempoCardio || '';
+    if (campo === 'metricaCardio') return serie[campoMetricaCardio(ej.modoMetricaCardio)] || '';
+    if (campo === 'intensidad') return serie.intensidad || '';
     const modoCarga = ej ? resolverModoCargaEjercicio(ej) : 'kg';
     if (campo === 'parciales') {
       return serie.repsParciales ? String(serie.repsParciales) : '';
@@ -1619,6 +1734,10 @@ export default function EjecutarEntrenamientoModal({
     const ej = ejerciciosState[ejIdx];
     if (!ej) return undefined;
     const hist = historialMap[claveHistorialEjercicio(ej.nombre)] ?? historialMap[ej.nombre];
+    if (campo === 'tiempo' || campo === 'metricaCardio' || campo === 'intensidad') {
+      const clave = campo === 'tiempo' ? 'tiempoCardio' : campo === 'intensidad' ? 'intensidad' : campoMetricaCardio(ej.modoMetricaCardio);
+      return (sIdx > 0 ? ej.series[sIdx - 1]?.[clave] : undefined) || hist?.series[sIdx]?.[clave];
+    }
     if (campo === 'peso' || campo === 'pesoI') {
       const modoActual = resolverModoCargaEjercicio(ej);
       const cargaSerieAnterior = campo === 'pesoI' ? ej.series[sIdx - 1]?.cargaI : ej.series[sIdx - 1]?.carga;
@@ -1690,7 +1809,9 @@ export default function EjecutarEntrenamientoModal({
       actualizarCargaDesdeTeclado(carga, calcularKgDesdeCarga(carga, preferencia));
       return;
     }
-    cambiarCampoSerie(ejIdx, sIdx, campo, nuevoValor);
+    const campoReal = campo === 'tiempo' ? 'tiempoCardio'
+      : campo === 'metricaCardio' ? campoMetricaCardio(ej.modoMetricaCardio) : campo;
+    cambiarCampoSerie(ejIdx, sIdx, campoReal, nuevoValor);
   };
   const actualizarRangoDesdeTeclado = (repsMin?: number, repsMax?: number) => {
     if (!focusTeclado) return;
@@ -1800,6 +1921,12 @@ export default function EjecutarEntrenamientoModal({
           }
           return {
             ...serie,
+            tiempoCardio: historica.tiempoCardio || '',
+            velocidad: historica.velocidad > 0 ? String(historica.velocidad) : '',
+            distancia: historica.distancia > 0 ? String(historica.distancia) : '',
+            ritmo: historica.ritmo || '',
+            nivelCardio: historica.nivelCardio > 0 ? String(historica.nivelCardio) : '',
+            intensidad: historica.intensidad || '',
             carga: cargaClonada,
             cargaI: cargaIClonada,
             peso,
@@ -1825,6 +1952,9 @@ export default function EjecutarEntrenamientoModal({
         });
         return {
           ...ej,
+          esCardio: sesion.esCardio || ej.esCardio,
+          modoTiempo: (seriesOrigen[0]?.tiempoCardio?.includes(':') ? 'mmss' : 'min') as ModoTiempoCardio,
+          modoMetricaCardio: sesion.series[0]?.modoMetricaCardio || inferirModoCardio(nuevasSeries[0]),
           modoKg: inferirTipoCargaDesdeSeries(nuevasSeries),
           series: nuevasSeries,
         };
@@ -1923,6 +2053,9 @@ export default function EjecutarEntrenamientoModal({
       id: idEjercicio,
       nombre: nombreNuevoLimpio,
       esUnilateral: esUnilateralNuevo,
+      esCardio: detectarCardio(nombreNuevoLimpio),
+      modoTiempo: 'min',
+      modoMetricaCardio: 'velocidad',
       series: seriesNuevas,
       modoKg:
         modo === 'rutina' ? inferirTipoCargaDesdeSeries(seriesNuevas) : preferenciaNueva.tipo,
@@ -1987,6 +2120,12 @@ export default function EjecutarEntrenamientoModal({
       const seriesBase: SerieEjecucion[] = historial?.series.length
         ? historial.series.map((serie: any) => ({
             ...crearSerieVacia(),
+            tiempoCardio: serie.tiempoCardio || '',
+            velocidad: serie.velocidad || '',
+            distancia: serie.distancia || '',
+            ritmo: serie.ritmo || '',
+            nivelCardio: serie.nivelCardio || '',
+            intensidad: serie.intensidad || '',
             peso: serie.peso || '',
             reps: serie.repsMin && serie.repsMax && serie.repsMin !== serie.repsMax ? '' : serie.reps || '',
             repsMin: serie.repsMin,
@@ -2015,6 +2154,7 @@ export default function EjecutarEntrenamientoModal({
         id: generarIdTemporal(),
         nombre: nombreLimpio,
         esUnilateral: parseado.esUnilateral,
+        esCardio: detectarCardio(nombreLimpio, parseado.esCardio),
         series: seriesBase,
         notaEjercicio: '',
         origenSesion,
@@ -2207,16 +2347,18 @@ export default function EjecutarEntrenamientoModal({
   const calcularMetricasResumen = () => {
     let volumenTotalKg = 0;
     const ejerciciosResumen: EjercicioResumen[] = ejerciciosState.map((ej) => {
+      const esCardio = detectarCardio(ej.nombre, ej.esCardio);
       let maxPeso = 0;
       let maxReps = 0;
       let seriesCompletadas = 0;
       ej.series.forEach((s) => {
         if (s.completado && s.estado !== 'no_hecha') {
           seriesCompletadas++;
+          if (esCardio) return;
           const pD = Number(s.peso) || 0;
           const rD = Number(s.reps) || 0;
-          const pI = ej.esUnilateral ? Number(s.pesoI !== undefined && s.pesoI !== '' ? s.pesoI : s.peso) || 0 : pD;
-          const rI = ej.esUnilateral ? Number(s.repsI !== undefined && s.repsI !== '' ? s.repsI : s.reps) || 0 : rD;
+          const pI = ej.esUnilateral ? Number(s.pesoI !== undefined && s.pesoI !== '' ? s.pesoI : s.peso) || 0 : 0;
+          const rI = ej.esUnilateral ? Number(s.repsI !== undefined && s.repsI !== '' ? s.repsI : s.reps) || 0 : 0;
           volumenTotalKg += pD * rD + pI * rI;
           if (s.esDropset && s.drops && s.drops.length > 0) {
             s.drops.forEach((d) => {
@@ -2236,9 +2378,32 @@ export default function EjecutarEntrenamientoModal({
         ? Math.max(...histEj.series.map((sh) => Number(sh.peso) || 0))
         : 0;
       const tieneSobrecarga = maxPeso > 0 && maxPeso > maxPesoHist;
+      const cardio = ej.series
+        .filter((s) => s.completado && s.estado !== 'no_hecha')
+        .reduce((acum, s) => {
+          const minutos = parsearTiempoAMinutos(s.tiempoCardio);
+          const medidas = resolverMedidasCardio({
+            tiempoMin: minutos,
+            velocidad: parsearNumeroCardio(s.velocidad),
+            distancia: parsearNumeroCardio(s.distancia),
+            ritmo: s.ritmo,
+          });
+          const intensidad = intensidadANivelNumerico(s.intensidad);
+          return {
+            minutos: acum.minutos + minutos,
+            distancia: acum.distancia + medidas.distancia,
+            minutosIntensidad: acum.minutosIntensidad + (intensidad > 0 ? minutos : 0),
+            intensidad: acum.intensidad + intensidad * minutos,
+          };
+        }, { minutos: 0, distancia: 0, minutosIntensidad: 0, intensidad: 0 });
       return {
         id: ej.id,
         nombre: ej.nombre,
+        esCardio,
+        tiempoTotalMin: esCardio ? cardio.minutos : undefined,
+        velocidadMedia: esCardio && cardio.minutos > 0 ? cardio.distancia / (cardio.minutos / 60) : undefined,
+        intensidadResumen: esCardio && cardio.minutosIntensidad > 0
+          ? `RPE ${formatearNumeroCardio(cardio.intensidad / cardio.minutosIntensidad)}/10` : undefined,
         esUnilateral: ej.esUnilateral,
         seriesTotal: ej.series.filter((s) => s.estado !== 'no_hecha').length,
         seriesCompletadas,
@@ -2250,6 +2415,13 @@ export default function EjecutarEntrenamientoModal({
         origenSesion: ej.origenSesion || 'rutina',
         ordenSesion: ej.ordenSesion ?? ejerciciosState.indexOf(ej) + 1,
         series: ej.series.map((s) => ({
+          esCardio,
+          tiempoCardio: s.tiempoCardio,
+          velocidad: s.velocidad,
+          distancia: s.distancia,
+          ritmo: s.ritmo,
+          nivelCardio: s.nivelCardio,
+          intensidad: s.intensidad,
           peso: s.peso || '',
           reps: s.reps || '',
           pesoI: s.pesoI || '',
@@ -2296,10 +2468,11 @@ export default function EjecutarEntrenamientoModal({
     }
   };
   const construirPayloadEjercicio = (ej: EjercicioState) => {
+    const esCardio = detectarCardio(ej.nombre, ej.esCardio);
     const primeraSerie = ej.series[0];
     const numSeriesTotal = ej.series.length;
-    const repsPrimera = primeraSerie?.repsMin ?? (primeraSerie?.reps ? Number(primeraSerie.reps) : null);
-    const pesoPrimero = primeraSerie?.peso ? Number(primeraSerie.peso) : null;
+    const repsPrimera = esCardio ? null : primeraSerie?.repsMin ?? (primeraSerie?.reps ? Number(primeraSerie.reps) : null);
+    const pesoPrimero = !esCardio && primeraSerie?.peso ? Number(primeraSerie.peso) : null;
     const seriesTrabajadas = ej.series.filter((s) => s.estado !== 'no_hecha');
     const todasCompletadas =
       seriesTrabajadas.length > 0 && seriesTrabajadas.every((s) => s.completado);
@@ -2308,6 +2481,7 @@ export default function EjecutarEntrenamientoModal({
         Boolean(
           s.peso ||
             s.reps ||
+            s.tiempoCardio || s.velocidad || s.distancia || s.ritmo || s.nivelCardio || s.intensidad ||
             s.repsMin ||
             (s.carga?.tipo === 'placas' && (s.carga.placas || 0) > 0) ||
             (s.cargaI?.tipo === 'placas' && (s.cargaI.placas || 0) > 0) ||
@@ -2325,6 +2499,21 @@ export default function EjecutarEntrenamientoModal({
     const resumenSeries = tieneDatos
       ? ej.series
           .map((s, idx) => {
+            if (esCardio) {
+              const tiempo = s.tiempoCardio ? (s.tiempoCardio.includes(':') ? s.tiempoCardio : `${s.tiempoCardio}m`) : '';
+              const partes = [
+                s.estado === 'no_hecha' ? '[NH]' : '',
+                tiempo,
+                s.velocidad ? `${s.velocidad}km/h` : '',
+                s.distancia ? `${s.distancia}km` : '',
+                s.ritmo ? `${s.ritmo}/km` : '',
+                s.nivelCardio ? `Nv${s.nivelCardio}` : '',
+                s.intensidad ? (s.intensidad.startsWith('Z') ? s.intensidad : `RPE${s.intensidad}`) : '',
+                s.nota ? `[${s.nota}]` : '',
+                s.completado && s.estado !== 'no_hecha' ? '✓' : '',
+              ];
+              return `${idx + 1}ª: ${partes.filter(Boolean).join(' ')}`;
+            }
             let dropsStr = '';
             if (s.esDropset && s.drops && s.drops.length > 0) {
               dropsStr = s.drops.map((d) => ` → ${d.kg}k ${d.reps}r${d.rir ? ` RIR ${d.rir}` : ''}`).join('') + ' ↓';
@@ -2436,7 +2625,7 @@ export default function EjecutarEntrenamientoModal({
             sustitucion_alcance: ej.sustitucion_alcance || null,
             reps_parciales: payload.totalParciales,
             drops: payload.allDrops,
-            detalles_json: JSON.stringify(ej.series.map((s) => ({ carga: s.carga || null, cargaI: s.cargaI || null, estado: s.estado || 'normal', tipo: s.tipo || 'normal', repsMin: s.repsMin ?? null, repsMax: s.repsMax ?? null, esRestPause: Boolean(s.esRestPause), origenSesion: ej.origenSesion || 'rutina', ordenSesion: idx + 1 }))),
+            detalles_json: serializarSeries(ej, idx + 1),
           };
           // Si el id es temporal generado por sustitución, insertamos nueva fila
           if (esIdTemporal(ej.id)) {
@@ -2522,6 +2711,12 @@ export default function EjecutarEntrenamientoModal({
             reps: serieEditada.reps,
             pesoI: serieEditada.pesoI,
             repsI: serieEditada.repsI,
+            tiempoCardio: serieEditada.tiempoCardio,
+            velocidad: serieEditada.velocidad,
+            distancia: serieEditada.distancia,
+            ritmo: serieEditada.ritmo,
+            nivelCardio: serieEditada.nivelCardio,
+            intensidad: serieEditada.intensidad,
             carga: serieEditada.carga,
             cargaI: serieEditada.cargaI,
             estado: serieEditada.estado ?? serie.estado,
@@ -2545,7 +2740,7 @@ export default function EjecutarEntrenamientoModal({
         completado: payload.todasCompletadas,
         reps_parciales: payload.totalParciales,
         drops: payload.allDrops,
-        detalles_json: JSON.stringify(ej.series.map((s) => ({ carga: s.carga || null, cargaI: s.cargaI || null, estado: s.estado || 'normal', tipo: s.tipo || 'normal', repsMin: s.repsMin ?? null, repsMax: s.repsMax ?? null, esRestPause: Boolean(s.esRestPause), origenSesion: ej.origenSesion || 'rutina', ordenSesion: ej.ordenSesion || payload.ordenSesion }))),
+        detalles_json: serializarSeries(ej, ej.ordenSesion || payload.ordenSesion),
       });
     }
     await sincronizarNotasEjercicios(
@@ -2851,10 +3046,11 @@ export default function EjecutarEntrenamientoModal({
                       {/* Hero con Animación Anatómica y Píldoras de Acción */}
                       <HeroEjercicioActivo
                         nombreEjercicio={ejActivo.nombre}
+                        esCardio={esCardioActivo}
                         totalSeries={ejActivo.series.length}
                         seriesCompletadas={seriesCompletadasActivo}
                         objetivoTexto={
-                          ejActivo.series[0]?.reps
+                          !esCardioActivo && ejActivo.series[0]?.reps
                             ? `${ejActivo.series[0].reps} reps`
                             : undefined
                         }
@@ -2876,6 +3072,11 @@ export default function EjecutarEntrenamientoModal({
                         ejIdx={indexValido}
                         series={seriesFocus}
                         esUnilateral={ejActivo.esUnilateral}
+                        esCardio={esCardioActivo}
+                        modoTiempo={modoTiempoActivo}
+                        modoMetricaCardio={modoMetricaActivo}
+                        onCambiarModoTiempo={(modoTiempo) => cambiarModoCardio({ modoTiempo })}
+                        onCambiarModoMetricaCardio={(modoMetricaCardio) => cambiarModoCardio({ modoMetricaCardio })}
                         nombreEjercicio={ejActivo.nombre}
                         focusCampoActivo={
                           focusTeclado && focusTeclado.ejIdx === indexValido
@@ -2944,6 +3145,9 @@ export default function EjecutarEntrenamientoModal({
                                   if ('repsMax' in patch) actualizado.repsMax = patch.repsMax;
                                   if (patch.completado !== undefined) actualizado.completado = patch.completado;
                                   if (patch.rir !== undefined) actualizado.rir = patch.rir;
+                                  for (const campo of ['tiempoCardio', 'velocidad', 'distancia', 'ritmo', 'nivelCardio', 'intensidad'] as const) {
+                                    if (patch[campo] !== undefined) actualizado[campo] = patch[campo];
+                                  }
                                   return actualizado;
                                 }),
                               };
@@ -3117,6 +3321,9 @@ export default function EjecutarEntrenamientoModal({
                     key={`${focusTeclado.ejIdx}-${focusTeclado.sIdx}-${focusTeclado.campo}-${focusTeclado.dropIdx ?? 'base'}-${modoRepsActivo}`}
                     visible={Boolean(focusTeclado)}
                     modo={focusTeclado.campo}
+                    esCardio={detectarCardio(ejerciciosState[focusTeclado.ejIdx]?.nombre || '', ejerciciosState[focusTeclado.ejIdx]?.esCardio)}
+                    modoTiempo={ejerciciosState[focusTeclado.ejIdx]?.modoTiempo || 'min'}
+                    modoMetricaCardio={ejerciciosState[focusTeclado.ejIdx]?.modoMetricaCardio || 'velocidad'}
                     valorActual={obtenerValorActualTeclado()}
                     nombreEjercicio={
                       parsearEjercicioInfo({ nombre: ejerciciosState[focusTeclado.ejIdx]?.nombre || '' }).nombreLimpio
@@ -3773,6 +3980,7 @@ export default function EjecutarEntrenamientoModal({
         <HistorialEjercicioModal
           visible
           nombreEjercicio={previaEjercicio.nombre}
+          esCardio={detectarCardio(previaEjercicio.nombre, ejerciciosState[previaEjercicio.ejIdx]?.esCardio)}
           registroActualId={registro?.id}
           onClose={() => setPreviaEjercicio(null)}
           onUsarSesion={(sesion) => {

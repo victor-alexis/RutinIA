@@ -30,6 +30,11 @@ export type DiscoPorLado = {
 
 export type EstadoSerie = 'normal' | 'fallo' | 'no_hecha';
 
+export type TipoSerieRegistro = 'normal' | 'calentamiento' | 'fallo' | 'intervalo';
+
+export type ModoTiempoCardio = 'min' | 'mmss';
+export type ModoMetricaCardio = 'velocidad' | 'distancia' | 'ritmo' | 'nivel';
+
 export type CargaSerie = {
   tipo: TipoCarga;
   placas?: number;

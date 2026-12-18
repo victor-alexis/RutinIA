@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { normalizarTexto } from '../utilidades/texto';
+import { esNombreCardio } from '../utilidades/cardio';
 
 export interface EjercicioGifInfo {
   id: string;
@@ -290,7 +291,12 @@ export function obtenerGifEjercicio(nombreEjercicio: string): EjercicioGifInfo {
   // 3. Fallback inteligente por grupo muscular según palabras clave
   let fallbackId = 'delts/dumbbell-lateral-raise';
   let muscle = 'shoulders';
-  if (norm.includes('pecho') || norm.includes('banca') || norm.includes('chest') || norm.includes('apertura')) {
+  let fallbackEquipment = 'machine';
+  if (esNombreCardio(norm)) {
+    fallbackId = 'cardio/walking-on-stepmill';
+    muscle = 'cardio';
+    fallbackEquipment = 'cardio machine';
+  } else if (norm.includes('pecho') || norm.includes('banca') || norm.includes('chest') || norm.includes('apertura')) {
     fallbackId = 'pectorals/barbell-bench-press';
     muscle = 'chest';
   } else if (norm.includes('espalda') || norm.includes('remo') || norm.includes('jalon') || norm.includes('dominada')) {
@@ -316,7 +322,7 @@ export function obtenerGifEjercicio(nombreEjercicio: string): EjercicioGifInfo {
     name: nombreEjercicio,
     muscle,
     bodyPart: muscle,
-    equipment: 'machine',
+    equipment: fallbackEquipment,
     instructions: [
       'Mantén la columna neutra y el core activo durante todo el recorrido.',
       'Controla la fase excéntrica (bajada) en 2 a 3 segundos.',

@@ -11,10 +11,20 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { fuentes, noir } from '../../constantes/colores';
 import { vibrarBoton } from '../../utilidades/hapticos';
 import { useLayout } from '../../hooks/useLayout';
-import type { CargaSerie, TipoCarga } from '../../tipos';
+import type { CargaSerie, ModoMetricaCardio, ModoTiempoCardio, TipoCarga } from '../../tipos';
 import { calcularKgDesdeCarga, formatearComposicionDiscos, PREFERENCIA_CARGA_POR_DEFECTO, type PreferenciaCargaEjercicio } from '../../utilidades/cargasEjercicio';
+import { ZONAS_INTENSIDAD_CARDIO } from '../../utilidades/cardio';
 
-export type CampoEntrenamiento = 'peso' | 'reps' | 'rir' | 'pesoI' | 'repsI' | 'parciales';
+export type CampoEntrenamiento =
+  | 'peso'
+  | 'reps'
+  | 'rir'
+  | 'pesoI'
+  | 'repsI'
+  | 'parciales'
+  | 'tiempo'
+  | 'metricaCardio'
+  | 'intensidad';
 
 type Props = {
   visible: boolean;
@@ -22,6 +32,9 @@ type Props = {
   valorActual: string;
   nombreEjercicio: string;
   serieNumero: number;
+  esCardio?: boolean;
+  modoTiempo?: ModoTiempoCardio;
+  modoMetricaCardio?: ModoMetricaCardio;
   pesoPara1RM?: string;
   repsPara1RM?: string;
   repsMin?: number;
@@ -50,6 +63,9 @@ export default function TecladoEntrenamientoInteligente({
   valorActual,
   nombreEjercicio,
   serieNumero,
+  esCardio = false,
+  modoTiempo = 'min',
+  modoMetricaCardio = 'velocidad',
   repsMin,
   repsMax,
   modoReps = 'reps',
@@ -76,10 +92,23 @@ export default function TecladoEntrenamientoInteligente({
   const esPeso = modo === 'peso' || modo === 'pesoI';
   const esRIR = modo === 'rir';
   const esParciales = modo === 'parciales';
+  const esTiempoCardio = modo === 'tiempo';
+  const esMetricaCardio = modo === 'metricaCardio';
+  const esIntensidadCardio = modo === 'intensidad';
   const esModoRango = modoReps === 'rango' && (modo === 'reps' || modo === 'repsI');
   const esPlacas = esPeso && tipoCarga === 'placas';
   const esDiscos = esPeso && (tipoCarga === 'discos_barra' || tipoCarga === 'discos_maquina');
-  const aceptaDecimales = esPeso && tipoCarga === 'kg';
+  const usaSeparadorReloj =
+    (esTiempoCardio && modoTiempo === 'mmss') ||
+    (esMetricaCardio && modoMetricaCardio === 'ritmo');
+  const aceptaDecimales =
+    !usaSeparadorReloj &&
+    ((esPeso && tipoCarga === 'kg') ||
+      (esTiempoCardio && modoTiempo === 'min') ||
+      (esMetricaCardio &&
+        (modoMetricaCardio === 'velocidad' ||
+          modoMetricaCardio === 'distancia' ||
+          modoMetricaCardio === 'nivel')));
   const mostrarTecladoNumerico = !esPeso || tipoCarga === 'kg' || tipoCarga === 'placas';
 
   const rangoMinNum = rangoMinTexto ? parseInt(rangoMinTexto, 10) : undefined;
@@ -161,7 +190,11 @@ export default function TecladoEntrenamientoInteligente({
   const presionarDigito = useCallback(
     (d: string) => {
       vibrarBoton(10);
-      if (!valorEditable || valorEditable === '0') {
+      if (
+        !valorEditable ||
+        valorEditable === '0' ||
+        (esIntensidadCardio && valorEditable.toUpperCase().startsWith('Z'))
+      ) {
         actualizarValorEditable(d);
         return;
       }
@@ -171,17 +204,27 @@ export default function TecladoEntrenamientoInteligente({
       if (!editandoRango && valorEditable.length >= 6) return; // Limitar longitud
       actualizarValorEditable(valorEditable + d);
     },
-    [valorEditable, esParciales, esPlacas, editandoRango, actualizarValorEditable]
+    [valorEditable, esParciales, esPlacas, esIntensidadCardio, editandoRango, actualizarValorEditable]
   );
 
   const presionarPunto = useCallback(() => {
     vibrarBoton(10);
-    if (!valorActual) {
+    if (!valorActual || (esIntensidadCardio && valorActual.toUpperCase().startsWith('Z'))) {
       onChangeValor('0.');
       return;
     }
-    if (valorActual.includes('.')) return;
+    if (valorActual.includes('.') || valorActual.includes(':')) return;
     onChangeValor(valorActual + '.');
+  }, [valorActual, esIntensidadCardio, onChangeValor]);
+
+  const presionarDosPuntos = useCallback(() => {
+    vibrarBoton(10);
+    if (!valorActual) {
+      onChangeValor('0:');
+      return;
+    }
+    if (valorActual.includes(':') || valorActual.includes('.')) return;
+    onChangeValor(valorActual + ':');
   }, [valorActual, onChangeValor]);
 
   const presionarBackspace = useCallback(() => {
@@ -227,6 +270,9 @@ export default function TecladoEntrenamientoInteligente({
       if (e.key >= '0' && e.key <= '9') {
         e.preventDefault();
         presionarDigito(e.key);
+      } else if (e.key === ':' && usaSeparadorReloj) {
+        e.preventDefault();
+        presionarDosPuntos();
       } else if (e.key === '.' || e.key === ',') {
         e.preventDefault();
         if (aceptaDecimales) presionarPunto();
@@ -251,9 +297,9 @@ export default function TecladoEntrenamientoInteligente({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [visible, aceptaDecimales, esModoRango, campoRangoActivo, onNext, onClose, presionarDigito, presionarPunto, presionarBackspace]);
+  }, [visible, aceptaDecimales, usaSeparadorReloj, esModoRango, campoRangoActivo, onNext, onClose, presionarDigito, presionarPunto, presionarDosPuntos, presionarBackspace]);
 
-  // Ajustes rápidos (+/- kilos)
+  // Ajustes rápidos (+/- kilos o métricas cardio)
   const ajustarPeso = (delta: number) => {
     vibrarBoton(15);
     const actual = parseFloat(valorActual.replace(',', '.')) || 0;
@@ -267,7 +313,7 @@ export default function TecladoEntrenamientoInteligente({
     actualizarValorEditable(r.toString());
   };
 
-  // Chips rápidos de RIR
+  // Chips rápidos de RIR / Intensidad
   const seleccionarRIR = (rir: string) => {
     vibrarBoton(15);
     onChangeValor(rir);
@@ -278,7 +324,10 @@ export default function TecladoEntrenamientoInteligente({
     modo === 'reps' ||
     modo === 'repsI' ||
     esRIR ||
-    esParciales;
+    esParciales ||
+    esTiempoCardio ||
+    esMetricaCardio ||
+    esIntensidadCardio;
 
   if (!visible) return null;
 
@@ -309,8 +358,8 @@ export default function TecladoEntrenamientoInteligente({
               </Text>
               <View style={styles.badgeSerie}>
                 <Text style={styles.badgeSerieText}>
-                  Serie #{serieNumero}
-                  {esUnilateral && lado ? ` • Lado ${lado}` : ''}
+                  {esCardio ? `Split #${serieNumero}` : `Serie #${serieNumero}`}
+                  {!esCardio && esUnilateral && lado ? ` • Lado ${lado}` : ''}
                 </Text>
               </View>
             </View>
@@ -616,6 +665,152 @@ export default function TecladoEntrenamientoInteligente({
               ))}
             </View>
           )}
+
+          {/* MODO CARDIO TIEMPO: Splits frecuentes */}
+          {esTiempoCardio && (
+            <View style={styles.chipsRepsRow}>
+              {(modoTiempo === 'mmss' ? ['5:00', '10:00', '15:00', '20:00', '30:00'] : ['5', '10', '15', '20', '30', '45']).map((tVal) => (
+                <Pressable
+                  key={tVal}
+                  onPress={() => {
+                    vibrarBoton(12);
+                    onChangeValor(tVal);
+                  }}
+                  style={({ pressed }) => [
+                    styles.chipRep,
+                    valorActual === tVal && styles.chipRepActivo,
+                    pressed && { opacity: 0.7 },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.chipRepText,
+                      valorActual === tVal && styles.chipRepTextActivo,
+                    ]}
+                  >
+                    {modoTiempo === 'mmss' ? tVal : `${tVal}m`}
+                  </Text>
+                </Pressable>
+              ))}
+              {Boolean(valorPrevioSugerido) && (
+                <Pressable
+                  onPress={() => {
+                    vibrarBoton(12);
+                    if (valorPrevioSugerido) onChangeValor(valorPrevioSugerido);
+                  }}
+                  style={({ pressed }) => [styles.btnAccionEspecial, pressed && { opacity: 0.7 }]}
+                >
+                  <Text style={styles.btnCopiarText}>= {valorPrevioSugerido}</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
+
+          {/* MODO CARDIO MÉTRICA SECUNDARIA (Velocidad / Distancia / Nivel / Ritmo) */}
+          {esMetricaCardio && (
+            <View style={styles.chipsRepsRow}>
+              {modoMetricaCardio === 'ritmo' ? (
+                ['4:30', '5:00', '5:30', '6:00', '6:30'].map((rVal) => (
+                  <Pressable
+                    key={rVal}
+                    onPress={() => {
+                      vibrarBoton(12);
+                      onChangeValor(rVal);
+                    }}
+                    style={({ pressed }) => [
+                      styles.chipRep,
+                      valorActual === rVal && styles.chipRepActivo,
+                      pressed && { opacity: 0.7 },
+                    ]}
+                  >
+                    <Text style={[styles.chipRepText, valorActual === rVal && styles.chipRepTextActivo]}>
+                      {rVal}
+                    </Text>
+                  </Pressable>
+                ))
+              ) : modoMetricaCardio === 'nivel' ? (
+                [4, 6, 8, 10, 12, 15].map((nv) => (
+                  <Pressable
+                    key={nv}
+                    onPress={() => {
+                      vibrarBoton(12);
+                      onChangeValor(String(nv));
+                    }}
+                    style={({ pressed }) => [
+                      styles.chipRep,
+                      valorActual === String(nv) && styles.chipRepActivo,
+                      pressed && { opacity: 0.7 },
+                    ]}
+                  >
+                    <Text style={[styles.chipRepText, valorActual === String(nv) && styles.chipRepTextActivo]}>
+                      Nv {nv}
+                    </Text>
+                  </Pressable>
+                ))
+              ) : (
+                <View style={styles.steppersRow}>
+                  {[-0.5, 0.5, 1, 2].map((delta) => (
+                    <Pressable
+                      key={delta}
+                      onPress={() => ajustarPeso(delta)}
+                      style={({ pressed }) => [
+                        styles.btnStepper,
+                        delta === 0.5 && styles.btnStepperAccent,
+                        pressed && styles.btnStepperPressed,
+                      ]}
+                    >
+                      <Text style={[styles.btnStepperText, delta === 0.5 && { color: noir.info }]}>
+                        {delta > 0 ? `+${delta}` : delta}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+              {Boolean(valorPrevioSugerido) && (
+                <Pressable
+                  onPress={() => {
+                    vibrarBoton(12);
+                    if (valorPrevioSugerido) onChangeValor(valorPrevioSugerido);
+                  }}
+                  style={({ pressed }) => [styles.btnAccionEspecial, pressed && { opacity: 0.7 }]}
+                >
+                  <Text style={styles.btnCopiarText}>= {valorPrevioSugerido}</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
+
+          {/* MODO CARDIO INTENSIDAD: Zonas Z1..Z5 */}
+          {esIntensidadCardio && (
+            <View style={styles.chipsRIRRow}>
+              {ZONAS_INTENSIDAD_CARDIO.map((zona) => {
+                const seleccionado = valorActual?.toUpperCase() === zona.codigo;
+                return (
+                  <Pressable
+                    key={zona.codigo}
+                    onPress={() => seleccionarRIR(zona.codigo)}
+                    style={({ pressed }) => [
+                      styles.chipRIR,
+                      seleccionado && {
+                        backgroundColor: `${zona.color}24`,
+                        borderColor: zona.color,
+                      },
+                      pressed && { opacity: 0.7 },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.chipRIRText,
+                        { color: seleccionado ? zona.color : noir.platinum },
+                      ]}
+                    >
+                      {zona.codigo}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
           </View>
         )}
 
@@ -646,7 +841,14 @@ export default function TecladoEntrenamientoInteligente({
 
             {/* FILA 4 */}
             <View style={styles.tecladoFila}>
-              {aceptaDecimales ? (
+              {usaSeparadorReloj ? (
+                <Pressable
+                  onPress={presionarDosPuntos}
+                  style={({ pressed }) => [styles.teclaBtn, pressed && styles.teclaBtnPressed]}
+                >
+                  <Text style={styles.teclaPuntoText}>:</Text>
+                </Pressable>
+              ) : aceptaDecimales ? (
                 <Pressable
                   onPress={presionarPunto}
                   style={({ pressed }) => [styles.teclaBtn, pressed && styles.teclaBtnPressed]}

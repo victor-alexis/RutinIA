@@ -1,8 +1,9 @@
 /**
  * Utilidades para parsear y formatear ejercicios y series de Rutinia
- * Soporta ejercicios Estándar (bilaterales) y Unilaterales (Brazo/Pierna Derecho D vs Izquierdo I),
+ * Soporta ejercicios Estándar (bilaterales), Unilaterales (Brazo/Pierna Derecho D vs Izquierdo I) y Cardio (splits de tiempo, velocidad, distancia e intensidad),
  * así como Reps Parciales (+3p), Dropsets (→ kg r ↓) y Sustituciones (↔ Sustituye a...).
  */
+import { esEjercicioCardio, esNombreCardio } from './cardio';
 
 interface DropDetalleParsed {
   orden: number;
@@ -28,14 +29,22 @@ interface SetDetalleParsed {
   esDropset?: boolean;
   drops?: DropDetalleParsed[];
   estado?: 'normal' | 'fallo' | 'no_hecha';
-  tipo?: 'normal' | 'calentamiento' | 'fallo';
+  tipo?: 'normal' | 'calentamiento' | 'fallo' | 'intervalo';
   repsMin?: number;
   repsMax?: number;
+  esCardio?: boolean;
+  tiempoCardio?: string;
+  velocidad?: string;
+  distancia?: string;
+  ritmo?: string;
+  nivelCardio?: string;
+  intensidad?: string;
 }
 
 export interface InfoEjercicioParsed {
   nombreLimpio: string;
   esUnilateral: boolean;
+  esCardio: boolean;
   resumenVisual: string | null;
   totalSeries: number;
   seriesCompletadas: number;
@@ -48,7 +57,7 @@ export interface InfoEjercicioParsed {
 
 /**
  * Parsea un objeto de ejercicio de registro o rutina para extraer el nombre limpio,
- * su modalidad (Estándar o Unilateral D/I), parciales, dropsets y sustitución.
+ * su modalidad (Estándar o Unilateral D/I, o Cardio), parciales, dropsets y sustitución.
  */
 export function parsearEjercicioInfo(e: {
   nombre: string;
@@ -59,6 +68,7 @@ export function parsearEjercicioInfo(e: {
   sustituye_a_nombre?: string | null;
   es_unilateral?: boolean | null;
   esUnilateral?: boolean | null;
+  detalles_json?: string | null;
 }): InfoEjercicioParsed {
   const nombreRaw = (e.nombre || '').trim();
 
@@ -88,6 +98,17 @@ export function parsearEjercicioInfo(e: {
   nombreSinTag = nombreSinTag.replace(/↔\s*Sustituye\s+a\s+[^(\[]+/i, '').trim();
   const nombreLimpio = nombreSinTag.replace(/\s*\((.*?)\)$/, '').trim() || 'Ejercicio';
 
+  let detallesJsonParsed: any[] = [];
+  if (e.detalles_json) {
+    try {
+      const parsedJson = JSON.parse(e.detalles_json);
+      if (Array.isArray(parsedJson)) detallesJsonParsed = parsedJson;
+    } catch { /* sin detalles JSON */ }
+  }
+  const banderaCardioJson = detallesJsonParsed.some((item) => Boolean(item?.esCardio));
+  let detectadoCardioEnSets = false;
+  const esCardioBase = esEjercicioCardio(nombreLimpio, null, banderaCardioJson);
+
   // 3. Extraer el contenido entre paréntesis si existe
   const matchResumen = nombreRaw.match(/\((.*?)\)$/);
 
@@ -108,8 +129,15 @@ export function parsearEjercicioInfo(e: {
       const esNoHecha = setStr.includes('[NH]') || setStr.toLowerCase().includes('[no_hecha]') || setStr.toLowerCase().includes('[omitida]');
       const esFallo = setStr.includes('[F]') || setStr.toLowerCase().includes('[fallo]');
       const esWarmup = setStr.includes('[W]') || setStr.toLowerCase().includes('[calentamiento]');
+      const esIntervalo = setStr.includes('[INT]') || setStr.toLowerCase().includes('[intervalo]');
       const estado: 'normal' | 'fallo' | 'no_hecha' = esNoHecha ? 'no_hecha' : esFallo ? 'fallo' : 'normal';
-      const tipo: 'normal' | 'calentamiento' | 'fallo' = esWarmup ? 'calentamiento' : esFallo ? 'fallo' : 'normal';
+      const tipo: 'normal' | 'calentamiento' | 'fallo' | 'intervalo' = esWarmup
+        ? 'calentamiento'
+        : esIntervalo
+        ? 'intervalo'
+        : esFallo
+        ? 'fallo'
+        : 'normal';
 
       const isComplete = !esNoHecha && (setStr.includes('✓') || Boolean(e.completado));
       if (!esNoHecha && setStr.includes('✓')) seriesCompletadas++;
@@ -118,7 +146,7 @@ export function parsearEjercicioInfo(e: {
       const datosStr = setStr
         .replace(/^\d+ª:\s*/, '')
         .replace(/✓/g, '')
-        .replace(/\[(NH|no_hecha|omitida|F|fallo|W|calentamiento)\]/gi, '')
+        .replace(/\[(NH|no_hecha|omitida|F|fallo|W|calentamiento|INT|intervalo)\]/gi, '')
         .replace(/\[OBJ:\d{1,3}(?:[-–]\d{1,3})?\]/gi, '')
         .trim();
 
@@ -140,15 +168,53 @@ export function parsearEjercicioInfo(e: {
       let esDropset = false;
       const drops: DropDetalleParsed[] = [];
 
+      const detalleJsonSet = detallesJsonParsed[idx];
+      let tiempoCardio: string | undefined = detalleJsonSet?.tiempo ? String(detalleJsonSet.tiempo) : undefined;
+      let velocidad: string | undefined = detalleJsonSet?.velocidad ? String(detalleJsonSet.velocidad) : undefined;
+      let distancia: string | undefined = detalleJsonSet?.distancia ? String(detalleJsonSet.distancia) : undefined;
+      let ritmo: string | undefined = detalleJsonSet?.ritmo ? String(detalleJsonSet.ritmo) : undefined;
+      let nivelCardio: string | undefined = detalleJsonSet?.nivelCardio ? String(detalleJsonSet.nivelCardio) : undefined;
+      let intensidad: string | undefined = detalleJsonSet?.intensidad ? String(detalleJsonSet.intensidad) : undefined;
+
+      // Tokens explícitos de cardio en el resumen
+      const mVel = datosStr.match(/(?:^|\s)(\d+(?:\.\d+)?)km\/h(?=\s|$)/i);
+      if (mVel && !velocidad) velocidad = mVel[1];
+      const mRitmo = datosStr.match(/(?:^|\s)(\d{1,2}:\d{2}|\d+(?:\.\d+)?)\/km(?=\s|$)/i);
+      if (mRitmo && !ritmo) ritmo = mRitmo[1];
+      const mDist = datosStr.match(/(?:^|\s)(\d+(?:\.\d+)?)km(?=\s|$)/i);
+      if (mDist && !distancia) distancia = mDist[1];
+      const mNivel = datosStr.match(/(?:^|\s)Nv(\d+(?:\.\d+)?)(?=\s|$)/i);
+      if (mNivel && !nivelCardio) nivelCardio = mNivel[1];
+      const mReloj = datosStr.match(/(?:^|\s)(\d{1,3}:\d{2})(?=\s|$)/);
+      const mMin = datosStr.match(/(?:^|\s)(\d+(?:\.\d+)?)m(?=\s|$)/i);
+      if (!tiempoCardio) {
+        if (mReloj) tiempoCardio = mReloj[1];
+        else if (mMin) tiempoCardio = mMin[1];
+      }
+      const mZona = datosStr.match(/(?:^|\s)(Z[1-5])(?=\s|$)/i);
+      const mRpe = datosStr.match(/(?:^|\s)RPE(\d+(?:\.\d+)?)(?=\s|$)/i);
+      if (!intensidad) {
+        if (mZona) intensidad = mZona[1].toUpperCase();
+        else if (mRpe) intensidad = mRpe[1];
+      }
+
+      const esCardioSet =
+        esCardioBase ||
+        Boolean(detalleJsonSet?.esCardio) ||
+        Boolean(mVel || mRitmo || mDist || mNivel || mMin || mZona || mRpe || (esIntervalo && mReloj));
+      if (esCardioSet) {
+        detectadoCardioEnSets = true;
+      }
+
       // Detectar Parciales "+Np"
-      const matchParcial = datosStr.match(/\+(\d+)p/);
+      const matchParcial = !esCardioSet ? datosStr.match(/\+(\d+)p/) : null;
       if (matchParcial) {
         repsParciales = parseInt(matchParcial[1], 10);
         tieneParcialesGlobal = true;
       }
 
       // Detectar Dropset si contiene flechas "→" o "↓"
-      if (datosStr.includes('→') || datosStr.includes('↓')) {
+      if (!esCardioSet && (datosStr.includes('→') || datosStr.includes('↓'))) {
         esDropset = true;
         tieneDropsetGlobal = true;
 
@@ -172,7 +238,7 @@ export function parsearEjercicioInfo(e: {
         }
       }
 
-      if (datosStr.includes('|') || datosStr.includes('D ') || datosStr.includes('I ')) {
+      if (!esCardioSet && (datosStr.includes('|') || datosStr.includes('D ') || datosStr.includes('I '))) {
         detectadoUnilateralEnSets = true;
         const matchD = datosStr.match(/D\s*(?:(\d+(?:\.\d+)?)k)?\s*(?:(\d+)pl)?\s*(?:(\d+)(?:[-–](\d+))?r)?/i);
         if (matchD) {
@@ -191,7 +257,7 @@ export function parsearEjercicioInfo(e: {
           if (matchI[2]) placasI = matchI[2];
           if (matchI[3]) repsI = matchI[4] ? `${matchI[3]}-${matchI[4]}` : matchI[3];
         }
-      } else {
+      } else if (!esCardioSet) {
         // Bilateral normal
         const matchK = datosStr.match(/^(\d+(?:\.\d+)?)k/);
         if (matchK) pesoD = matchK[1];
@@ -205,7 +271,7 @@ export function parsearEjercicioInfo(e: {
         }
       }
 
-      const matchRIR = datosStr.match(/RIR\s*(\d+(?:[-–]\d+)?)/i);
+      const matchRIR = !esCardioSet ? datosStr.match(/RIR\s*(\d+(?:[-–]\d+)?)/i) : null;
       if (matchRIR) rir = matchRIR[1];
 
       const matchNota = datosStr.match(/\[(.*?)\]/);
@@ -236,6 +302,13 @@ export function parsearEjercicioInfo(e: {
         tipo,
         repsMin,
         repsMax,
+        esCardio: esCardioSet,
+        tiempoCardio,
+        velocidad,
+        distancia,
+        ritmo,
+        nivelCardio,
+        intensidad,
       });
     });
 
@@ -259,7 +332,8 @@ export function parsearEjercicioInfo(e: {
     }
   }
 
-  const esUnilateral = tieneTagUnilateral || detectadoUnilateralEnSets;
+  const esCardio = esCardioBase || detectadoCardioEnSets || esNombreCardio(nombreLimpio);
+  const esUnilateral = !esCardio && (tieneTagUnilateral || detectadoUnilateralEnSets);
 
   // 4. Formatear resumen visual estilizado para chips/badges
   let resumenVisual: string | null = null;
@@ -268,15 +342,20 @@ export function parsearEjercicioInfo(e: {
     if (partesDatos.length <= 2) {
       resumenVisual = partesDatos.join(' · ');
     } else {
-      resumenVisual = `${partesDatos[0]} · ${partesDatos.length} series`;
+      resumenVisual = `${partesDatos[0]} · ${partesDatos.length} ${esCardio ? 'splits' : 'series'}`;
     }
   } else if (totalSeries > 0) {
-    resumenVisual = esUnilateral ? `${totalSeries} series (D/I)` : `${totalSeries} series`;
+    if (esCardio) {
+      resumenVisual = `${totalSeries} ${totalSeries === 1 ? 'split' : 'splits'}`;
+    } else {
+      resumenVisual = esUnilateral ? `${totalSeries} series (D/I)` : `${totalSeries} series`;
+    }
   }
 
   return {
     nombreLimpio,
     esUnilateral,
+    esCardio,
     resumenVisual,
     totalSeries,
     seriesCompletadas,
