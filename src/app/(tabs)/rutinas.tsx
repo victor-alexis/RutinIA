@@ -33,6 +33,7 @@ import GestionarPlanModal from '../../componentes/rutinas/GestionarPlanModal';
 import EliminarPlanModal from '../../componentes/rutinas/EliminarPlanModal';
 import AplicarPlanSemanaModal from '../../componentes/semana/AplicarPlanSemanaModal';
 import GestionarRutinaModal from '../../componentes/rutinas/GestionarRutinaModal';
+import SelectorBibliotecaModal from '../../componentes/biblioteca/SelectorBibliotecaModal';
 import { subscribirCambioDatos } from '../../utilidades/sincronizacion';
 import { diasDeSemana } from '../../utilidades/fechas';
 import { vibrarBoton } from '../../utilidades/hapticos';
@@ -492,6 +493,9 @@ export default function RutinasScreen() {
 
   const [modalRutinaVisible, setModalRutinaVisible] = useState(false);
   const [rutinaParaEditar, setRutinaParaEditar] = useState<Rutina | null>(null);
+
+  // Modal de biblioteca de ejercicios (acceso directo desde Planes & Rutinas)
+  const [modalBibliotecaVisible, setModalBibliotecaVisible] = useState(false);
 
   // Modal para mover rutina
   const [rutinaParaMover, setRutinaParaMover] = useState<Rutina | null>(null);
@@ -1110,18 +1114,26 @@ export default function RutinasScreen() {
                   <View style={styles.eyebrowDot} />
                   <Text style={styles.eyebrowText}>SISTEMA DE ENTRENAMIENTO</Text>
                 </View>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.greetingTitle,
-                    {
-                      fontSize: isLandscape ? 22 : isCompact ? 23 : 26,
-                      lineHeight: isLandscape ? 25 : isCompact ? 27 : 30,
-                    },
-                  ]}
-                >
-                  Planes & Rutinas
-                </Text>
+                <View style={styles.greetingHeaderRow}>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.greetingTitle,
+                      {
+                        fontSize: isLandscape ? 22 : isCompact ? 23 : 26,
+                        lineHeight: isLandscape ? 25 : isCompact ? 27 : 30,
+                      },
+                    ]}
+                  >
+                    Planes & Rutinas
+                  </Text>
+                  <IconGlassButton
+                    name="book"
+                    size={31}
+                    onPress={() => setModalBibliotecaVisible(true)}
+                    label="Biblioteca de ejercicios"
+                  />
+                </View>
                 <Text style={styles.greetingStats} numberOfLines={2}>
                   <Text style={styles.greetingStatsStrong}>
                     {planesNoArchivados.length}{' '}
@@ -1906,6 +1918,15 @@ export default function RutinasScreen() {
           onGuardado={cargarDatos}
         />
 
+        {/* MODAL BIBLIOTECA DE EJERCICIOS (acceso directo desde Planes & Rutinas) */}
+        <SelectorBibliotecaModal
+          visible={modalBibliotecaVisible}
+          onClose={() => setModalBibliotecaVisible(false)}
+          onSeleccionar={() => {
+            setModalBibliotecaVisible(false);
+          }}
+        />
+
         {/* MENÚ DE ACCIONES DEL PLAN */}
         <ActionSheetModal
           visible={!!planParaAcciones}
@@ -2100,6 +2121,13 @@ const styles = StyleSheet.create({
   greeting: {
     paddingHorizontal: 1,
     flexShrink: 0,
+  },
+  greetingHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 7,
   },
   eyebrowRow: {
     flexDirection: 'row',
