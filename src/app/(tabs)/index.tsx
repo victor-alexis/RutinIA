@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Text, View, StyleSheet } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ScrollView, Text, View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import Head from 'expo-router/head';
@@ -9,13 +9,16 @@ import DiaDetalleModal from '../../componentes/semana/DiaDetalleModal';
 import EjecutarEntrenamientoModal from '../../componentes/entrenamiento/EjecutarEntrenamientoModal';
 import FondoPantalla from '../../componentes/comunes/FondoPantalla';
 import TarjetaDiaPrincipal from '../../componentes/semana/TarjetaDiaPrincipal';
+import TarjetaActividadResumen from '../../componentes/semana/TarjetaActividadResumen';
 import EncabezadoEditorial from '../../componentes/comunes/EncabezadoEditorial';
 import CarruselSemana3D from '../../componentes/semana/CarruselSemana3D';
 import { BotonMetalLiquido } from '../../componentes/efectos/BotonMetalLiquido';
 import {
   registrosDeRango,
   resumenEntrenamientosDeRango,
+  agregarRutinaAFechas,
 } from '../../servicios/registros';
+import { DatosActividad, obtenerDatosActividad } from '../../servicios/resumenActividad';
 import {
   obtenerCuentaActiva,
   subscribirCambioCuenta,
@@ -30,6 +33,7 @@ import {
 import {
   EjercicioRegistro,
   Registro,
+  Rutina,
   ResumenEntrenamientoSaludo,
 } from '../../tipos';
 import {
@@ -40,6 +44,7 @@ import {
 } from '../../utilidades/sesionActiva';
 import { subscribirCambioDatos } from '../../utilidades/sincronizacion';
 import { useLayout } from '../../hooks/useLayout';
+import { obtenerNamespaceDatos } from '../../utilidades/almacenamientoLocal';
 
 const DIAS_HISTORIAL_SALUDO = 120;
 
@@ -51,20 +56,37 @@ const TONOS_SALUDO: Record<TonoSaludo, { punto: string; texto: string }> = {
   info: { punto: noir.pearl, texto: noir.muted },
 };
 
+function ContenedorInicio({ desplazable, children }: { desplazable: boolean; children: React.ReactNode }) {
+  return desplazable ? (
+    <ScrollView style={styles.contenedor} contentContainerStyle={styles.contenidoDesplazable} showsVerticalScrollIndicator={false}>
+      {children}
+    </ScrollView>
+  ) : <View style={styles.contenedor}>{children}</View>;
+}
+
 export default function Semana() {
   const {
     gutter,
     contentMaxWidth,
     isLandscape,
     isCompact,
+    height,
     tabBarHeight,
   } = useLayout();
+  const inicioDesplazable = isLandscape || height < 740;
   // El contenido y botón dock quedan exactamente a 12 px sobre la barra de pestañas
   const tabBottomPadding = tabBarHeight + 12;
   const isFocused = useIsFocused();
   const [ref, setRef] = useState(new Date());
   const [diaActivo, setDiaActivo] = useState(new Date());
   const [registros, setRegistros] = useState<Registro[]>([]);
+  const [datosActividad, setDatosActividad] = useState<DatosActividad | null>(null);
+  const [registrosHoy, setRegistrosHoy] = useState<Registro[]>([]);
+  const [agregando, setAgregando] = useState(false);
+  const agregandoRef = useRef(false);
+  const solicitudActividad = useRef(0);
+  const namespaceActividad = useRef(obtenerNamespaceDatos());
+  const fechaActividad = useRef(aISO(new Date()));
   const [modalVisible, setModalVisible] = useState(false);
 
   // Saludo editorial dinámico basado en la cuenta y las métricas recientes.
@@ -126,6 +148,34 @@ export default function Semana() {
     });
   }, [inicioSemanaISO, finSemanaISO, cargarResumenSaludo]);
 
+  const cargarActividad = useCallback(() => {
+    const solicitud = ++solicitudActividad.current;
+    const namespace = obtenerNamespaceDatos();
+    if (namespaceActividad.current !== namespace) {
+      namespaceActividad.current = namespace;
+      setDatosActividad(null);
+      setRegistrosHoy([]);
+    }
+    const fecha = aISO(new Date());
+    return seguro(async () => {
+      const [datos, hoy] = await Promise.all([
+        obtenerDatosActividad(),
+        registrosDeRango(fecha, fecha),
+      ]);
+      if (solicitud !== solicitudActividad.current || namespace !== obtenerNamespaceDatos()) return;
+      setDatosActividad(datos);
+      setRegistrosHoy(hoy);
+    });
+  }, []);
+
+  useEffect(() => {
+    const fecha = aISO(ahoraSaludo);
+    if (fecha !== fechaActividad.current) {
+      fechaActividad.current = fecha;
+      cargarActividad();
+    }
+  }, [ahoraSaludo, cargarActividad]);
+
   // Suscripción reactiva global: actualiza el estado de inmediato (0 ms) cuando
   // inicia, avanza o termina una sesión, o cuando se modifica cualquier rutina o plan
   useEffect(() => {
@@ -136,6 +186,7 @@ export default function Semana() {
 
     const unsubDatos = subscribirCambioDatos(() => {
       cargar();
+      cargarActividad();
       seguro(async () => {
         const active = await obtenerSesionActivaInfo();
         setSesionActivaInfo(active);
@@ -146,18 +197,44 @@ export default function Semana() {
       unsubSesion();
       unsubDatos();
     };
-  }, [cargar]);
+  }, [cargar, cargarActividad]);
 
   useFocusEffect(
     useCallback(() => {
       setAhoraSaludo(new Date());
       cargar();
+      cargarActividad();
       seguro(async () => {
         const active = await obtenerSesionActivaInfo();
         setSesionActivaInfo(active);
       });
-    }, [cargar])
+    }, [cargar, cargarActividad])
   );
+
+  const agregarSugerencia = async (rutina: Rutina) => {
+    if (agregandoRef.current) return;
+    agregandoRef.current = true;
+    setAgregando(true);
+    try {
+      await seguro(async () => {
+        const hoy = new Date();
+        const fecha = aISO(hoy);
+        const actuales = await registrosDeRango(fecha, fecha);
+        if (!actuales.some((r) => r.rutina_id === rutina.id)) {
+          await agregarRutinaAFechas(rutina, [fecha]);
+        }
+        await cargarActividad();
+        setDiaActivo(hoy);
+        setRef(hoy);
+        const semanaHoy = diasDeSemana(hoy);
+        const registrosActualizados = await registrosDeRango(aISO(semanaHoy[0]), aISO(semanaHoy[6]));
+        setRegistros(registrosActualizados);
+      });
+    } finally {
+      agregandoRef.current = false;
+      setAgregando(false);
+    }
+  };
 
   const reanudarPartidaEnCurso = () => {
     if (!sesionActivaInfo) return;
@@ -287,9 +364,10 @@ export default function Semana() {
       </Head>
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         {/* CONTENIDO PRINCIPAL */}
+        <ContenedorInicio desplazable={inicioDesplazable}>
         <View
           style={{
-            flex: 1,
+            ...(inicioDesplazable ? { flexGrow: 1 } : { flex: 1 }),
             width: '100%',
             maxWidth: contentMaxWidth,
             alignSelf: 'center',
@@ -358,8 +436,20 @@ export default function Semana() {
             />
           </View>
 
-          {/* TARJETA PRINCIPAL DEL DÍA SELECCIONADO (Estilo Uiverse one-div glow) */}
+          <View style={styles.resumenActividad}>
+            <TarjetaActividadResumen
+              datos={datosActividad}
+              registrosHoy={registrosHoy}
+              hoy={ahoraSaludo}
+              agregando={agregando}
+              onAgregar={agregarSugerencia}
+            />
+          </View>
+
+          {/* Actividades y estados del día seleccionado */}
           <TarjetaDiaPrincipal
+            alturaCompacta={inicioDesplazable}
+            fecha={diaActivo}
             registrosConRutina={registrosConRutina}
             notasDelDia={notasDelDia}
             ejerciciosExtras={ejerciciosExtras}
@@ -396,6 +486,7 @@ export default function Semana() {
             />
           </View>
         </View>
+        </ContenedorInicio>
 
         {/* Modal Detalle del Día (Pantalla Completa) */}
         <DiaDetalleModal
@@ -445,6 +536,7 @@ export default function Semana() {
             const active = await obtenerSesionActivaInfo();
             setSesionActivaInfo(active);
             cargar();
+            cargarActividad();
           }}
         />
       </SafeAreaView>
@@ -453,6 +545,8 @@ export default function Semana() {
 }
 
 const styles = StyleSheet.create({
+  contenedor: { flex: 1 },
+  contenidoDesplazable: { flexGrow: 1 },
   greeting: {
     paddingHorizontal: 1,
     flexShrink: 0,
@@ -495,6 +589,10 @@ const styles = StyleSheet.create({
   carouselWrap: {
     flexShrink: 0,
     marginBottom: 8,
+  },
+  resumenActividad: {
+    flexShrink: 0,
+    marginBottom: 10,
   },
   myDiaWrap: {
     width: '100%',

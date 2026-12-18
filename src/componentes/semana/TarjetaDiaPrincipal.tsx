@@ -4,6 +4,7 @@ import { fuentes } from '../../constantes/colores';
 import { EjercicioRegistro, Registro } from '../../tipos';
 import { SesionActivaInfo } from '../../utilidades/sesionActiva';
 import { parsearEjercicioInfo } from '../../utilidades/ejercicios';
+import { nombreDia } from '../../utilidades/fechas';
 import { parsearNotaInteligente } from './DiaDetalleModal';
 import PanelBrillo from '../comunes/PanelBrillo';
 import TarjetaRutinaEnVivo from '../rutinas/TarjetaRutinaEnVivo';
@@ -51,6 +52,8 @@ function obtenerTemaNota(categoria: string) {
 }
 
 interface MainDayCardProps {
+  fecha: Date;
+  alturaCompacta?: boolean;
   registrosConRutina: Registro[];
   notasDelDia: EjercicioRegistro[];
   ejerciciosExtras: EjercicioRegistro[];
@@ -62,6 +65,8 @@ interface MainDayCardProps {
 }
 
 function TarjetaDiaPrincipal({
+  fecha,
+  alturaCompacta = false,
   registrosConRutina,
   notasDelDia,
   ejerciciosExtras,
@@ -77,7 +82,12 @@ function TarjetaDiaPrincipal({
     ejerciciosExtras.length > 0;
 
   return (
-    <PanelBrillo style={styles.mainCard}>
+    <PanelBrillo style={[styles.mainCard, alturaCompacta && styles.mainCardCompacta]}>
+      <View style={styles.cabeceraActividad}>
+        <Ionicons name="barbell-outline" size={16} color="#B9A7F5" />
+        <Text style={styles.tituloActividad}>Actividades del día</Text>
+        <Text style={styles.fechaActividad}>{nombreDia(fecha)}</Text>
+      </View>
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
@@ -232,7 +242,19 @@ const styles = StyleSheet.create({
   mainCard: {
     flex: 1,
     padding: 14,
+    minHeight: 145,
   },
+  mainCardCompacta: { flex: 0, height: 220 },
+  cabeceraActividad: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.10)',
+  },
+  tituloActividad: { color: '#F2F1F7', fontFamily: fuentes.bold, fontSize: 15, flex: 1 },
+  fechaActividad: { color: '#B9A7F5', fontFamily: fuentes.medium, fontSize: 11, textTransform: 'capitalize' },
   scrollContent: {
     paddingVertical: 4,
     gap: 10,
