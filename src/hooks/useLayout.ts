@@ -138,8 +138,8 @@ export function useLayout(): Layout {
   // Safe bottom padding para barras de pestañas, docks y scrollviews (exacto sin dobles fallbacks)
   const safeBottom = resolvedBottomInset;
 
-  const tabBarContentHeight = isLandscape ? 42 : 48;
-  const tabBarBottomOffset = Math.max(safeBottom, 2) + (isLandscape ? 3 : 5);
+  const tabBarContentHeight = isLandscape ? 44 : 52;
+  const tabBarBottomOffset = Math.max(safeBottom, isLandscape ? 4 : 8);
   const barBottomPadding = isLandscape ? 4 : Math.max(8, Math.round(resolvedBottomInset * 0.3));
   const tabBarHeight = tabBarContentHeight + tabBarBottomOffset;
 

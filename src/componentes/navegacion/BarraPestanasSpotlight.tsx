@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { LayoutChangeEvent, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withTiming,
+  withSpring,
 } from 'react-native-reanimated';
 import { fuentes, noir } from '../../constantes/colores';
 import { useLayout } from '../../hooks/useLayout';
@@ -19,11 +20,9 @@ const PESTANAS = [
 ] as const;
 
 export default function BarraPestanasSpotlight({ state, navigation }: BottomTabBarProps) {
-  const {
-    isLandscape, isKeyboardVisible, leftInset, rightInset,
-    tabBarContentHeight, tabBarBottomOffset,
-  } = useLayout();
+  const { isLandscape, isCompact, isKeyboardVisible, tabBarContentHeight, tabBarBottomOffset } = useLayout();
   const [ancho, setAncho] = useState(0);
+  const [hover, setHover] = useState<string | null>(null);
   const posicion = useSharedValue(0);
   const inicializada = useRef(false);
   const reducirMovimiento = useReducedMotion();
@@ -42,41 +41,50 @@ export default function BarraPestanasSpotlight({ state, navigation }: BottomTabB
       posicion.value = destino;
       inicializada.current = true;
     } else {
-      posicion.value = withTiming(destino, { duration: 180 });
+      posicion.value = withSpring(destino, { stiffness: 220, damping: 22, mass: 0.8 });
     }
   }, [anchoPestana, indiceActivo, posicion, reducirMovimiento]);
 
-  const indicador = useAnimatedStyle(() => ({
+  const spotlight = useAnimatedStyle(() => ({
     width: anchoPestana,
     transform: [{ translateX: posicion.value }],
   }));
-
+  const haz = useAnimatedStyle(() => ({
+    transform: [{ translateX: posicion.value + (anchoPestana - 44) / 2 }],
+  }));
   const medir = (evento: LayoutChangeEvent) => setAncho(evento.nativeEvent.layout.width);
+
   if (isKeyboardVisible) return null;
 
   return (
-    <View
-      pointerEvents="box-none"
-      style={[
-        styles.exterior,
-        Platform.OS === 'web' && styles.exteriorWeb,
-        {
-          bottom: tabBarBottomOffset,
-          paddingLeft: Math.max(12, leftInset),
-          paddingRight: Math.max(12, rightInset),
-        },
-      ]}
-    >
-      <View style={[styles.barra, { height: tabBarContentHeight }]}>
-        <View onLayout={medir} style={styles.fila}>
-          {anchoPestana > 0 && indiceActivo >= 0 && (
-            <Animated.View pointerEvents="none" style={[styles.indicador, indicador]}>
-              <View style={styles.indicadorFondo} />
+    <View pointerEvents="box-none" style={[styles.exterior, Platform.OS === 'web' && styles.exteriorWeb]}>
+      <View
+        onLayout={medir}
+        style={[styles.barra, { height: tabBarContentHeight + tabBarBottomOffset, paddingBottom: tabBarBottomOffset }]}
+      >
+        {anchoPestana > 0 && indiceActivo >= 0 && (
+          <>
+            <Animated.View pointerEvents="none" style={[styles.spotlight, { height: tabBarContentHeight - 4 }, spotlight]}>
+              <LinearGradient
+                colors={['rgba(255,255,255,0.14)', 'rgba(255,255,255,0.05)', 'transparent']}
+                style={styles.spotlightFondo}
+              />
             </Animated.View>
-          )}
+            <Animated.View pointerEvents="none" style={[styles.haz, haz]}>
+              <LinearGradient
+                colors={['transparent', 'rgba(255,255,255,0.85)', 'transparent']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={StyleSheet.absoluteFill}
+              />
+            </Animated.View>
+          </>
+        )}
+        <View style={[styles.fila, { height: tabBarContentHeight }]}>
           {rutas.map(({ name, label, icon, activo, ruta }) => {
             if (!ruta) return null;
             const seleccionado = ruta.key === rutaActiva;
+            const color = seleccionado ? '#FFFFFF' : hover === name ? '#E8EDF4' : noir.muted;
             const abrir = () => {
               vibrarBoton();
               const evento = navigation.emit({ type: 'tabPress', target: ruta.key, canPreventDefault: true });
@@ -87,29 +95,18 @@ export default function BarraPestanasSpotlight({ state, navigation }: BottomTabB
                 key={ruta.key}
                 onPress={abrir}
                 onLongPress={() => navigation.emit({ type: 'tabLongPress', target: ruta.key })}
+                onHoverIn={() => setHover(name)}
+                onHoverOut={() => setHover(null)}
                 accessibilityRole="tab"
                 accessibilityLabel={label}
                 accessibilityState={{ selected: seleccionado }}
                 style={({ pressed }) => [styles.boton, pressed && styles.pulsado]}
               >
-                <Ionicons
-                  name={seleccionado ? activo : icon}
-                  size={isLandscape ? 16 : 18}
-                  color={seleccionado ? '#9DDFFF' : noir.muted}
-                />
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  style={[
-                    styles.etiqueta,
-                    {
-                      color: seleccionado ? noir.text : noir.muted,
-                      fontFamily: seleccionado ? fuentes.semiBold : fuentes.medium,
-                    },
-                  ]}
-                >
-                  {label}
-                </Text>
+                <Ionicons name={seleccionado ? activo : icon} size={isLandscape || isCompact ? 19 : 21} color={color} />
+                <Text style={[styles.etiqueta, {
+                  color,
+                  fontFamily: seleccionado ? fuentes.extraBold : fuentes.medium,
+                }]}>{label}</Text>
               </Pressable>
             );
           })}
@@ -124,40 +121,29 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    alignItems: 'center',
+    bottom: 0,
     zIndex: 100,
+    backgroundColor: '#0B0D13',
   },
   exteriorWeb: { position: 'fixed' as 'absolute' },
   barra: {
     width: '100%',
-    maxWidth: 360,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.10)',
-    backgroundColor: noir.surface,
-    padding: 2,
+    backgroundColor: '#0B0D13',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.09)',
+    overflow: 'hidden',
   },
-  fila: { flex: 1, flexDirection: 'row', position: 'relative' },
-  indicador: {
+  spotlight: {
     position: 'absolute',
-    top: 0,
-    bottom: 0,
+    top: 2,
+    height: 46,
     left: 0,
-    paddingHorizontal: 2,
-  },
-  indicadorFondo: {
-    flex: 1,
-    borderRadius: 14,
-    backgroundColor: 'rgba(117, 206, 255, 0.09)',
-  },
-  boton: {
-    flex: 1,
-    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    borderRadius: 14,
   },
-  pulsado: { opacity: 0.7 },
-  etiqueta: { fontSize: 11.5, flexShrink: 1 },
+  spotlightFondo: { width: '88%', height: '100%', borderRadius: 22 },
+  haz: { position: 'absolute', top: 0, left: 0, width: 44, height: 2 },
+  fila: { width: '100%', flexDirection: 'row', zIndex: 1 },
+  boton: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'center', gap: 3 },
+  pulsado: { opacity: 0.75, transform: [{ scale: 0.96 }] },
+  etiqueta: { fontSize: 9.5, letterSpacing: 0.2 },
 });
