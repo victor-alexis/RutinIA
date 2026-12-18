@@ -1248,10 +1248,6 @@ export default function RutinasScreen() {
                               : '—',
                             label: 'Días / sem',
                           },
-                          {
-                            value: planDestacado.activo ? 'Activo' : 'Plan',
-                            label: 'Estado',
-                          },
                         ]}
                       />
 
@@ -1473,7 +1469,6 @@ export default function RutinasScreen() {
                           {planSeleccionado.activo ? 'PLAN ACTIVO' : 'PLAN'}
                         </Text>
                       </View>
-                      <Text style={styles.heroKickerSoft}>PLAN DE ENTRENAMIENTO</Text>
                     </View>
                   </View>
 
@@ -1725,11 +1720,6 @@ export default function RutinasScreen() {
                                 </View>
                               ) : null}
                             </View>
-                            <Text style={styles.routineMeta} numberOfLines={1}>
-                              {numEjercicios}{' '}
-                              {numEjercicios === 1 ? 'ejercicio' : 'ejercicios'} · {totalSeries}{' '}
-                              series
-                            </Text>
                           </View>
 
                           <View style={styles.routineActions}>

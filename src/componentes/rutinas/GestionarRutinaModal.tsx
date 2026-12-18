@@ -41,14 +41,17 @@ type SerieInput = {
   id: string;
   peso: string;
   reps: string;
+  /** Campos avanzados (solo se muestran al expandir) */
+  rir: string;
+  nota: string;
   pesoI?: string;
   repsI?: string;
   repsMin?: number;
   repsMax?: number;
-  rir: string;
-  nota: string;
   repsParciales?: number;
   esDropset?: boolean;
+  /** Indica si los detalles avanzados están expandidos para esta serie */
+  expandido?: boolean;
 };
 
 type EjercicioInput = {
@@ -74,10 +77,9 @@ const nuevaSerieVacia = (): SerieInput => ({
   id: Date.now().toString() + Math.random().toString(),
   peso: '',
   reps: '',
-  pesoI: '',
-  repsI: '',
   rir: '',
   nota: '',
+  expandido: false,
 });
 
 const nuevoEjercicioVacio = (): EjercicioInput => ({
@@ -120,7 +122,12 @@ function RutinaTextInput({
   );
 }
 
-function SerieCell({ style, onFocus, onBlur, ...props }: TextInputProps) {
+function SerieCell({
+  style,
+  onFocus,
+  onBlur,
+  ...props
+}: TextInputProps) {
   const [focused, setFocused] = useState(false);
 
   return (
@@ -226,22 +233,18 @@ export default function GestionarRutinaModal({
   onGuardado,
   onProgramarSemana,
 }: Props) {
-  const { isLandscape, isTablet, gutter, contentMaxWidth, barBottomPadding } = useLayout();
+  const { isLandscape, gutter, contentMaxWidth, barBottomPadding } = useLayout();
   const [nombreRutina, setNombreRutina] = useState('');
   const [planId, setPlanId] = useState<string | null>(null);
   const [diaSugerido, setDiaSugerido] = useState<number | null>(null);
   const [planesDisponibles, setPlanesDisponibles] = useState<PlanEntrenamiento[]>([]);
   const [ejercicios, setEjercicios] = useState<EjercicioInput[]>([nuevoEjercicioVacio()]);
-  const [notasExpandidas, setNotasExpandidas] = useState<Record<string, boolean>>({});
   const [guardando, setGuardando] = useState(false);
 
   // Modal selector de biblioteca de ejercicios
   const [modalBibliotecaVisible, setModalBibliotecaVisible] = useState(false);
   const [indiceEjercicioParaBiblioteca, setIndiceEjercicioParaBiblioteca] = useState<number | null>(null);
   const selectorAtrasRef = useRef<(() => void) | null>(null);
-  // Evita que el segundo toque de un doble toque (o un toque residual al
-  // desaparecer el selector) alcance la X, el botón de guardar o el gesto Atrás
-  // del editor y lo cierre de golpe.
   const selectorCierreRecienteRef = useRef(false);
   const selectorCierreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const SELECTOR_CLOSE_GUARD_MS = 500;
@@ -312,8 +315,21 @@ export default function GestionarRutinaModal({
     }
   };
 
-  const alternarNotaSerie = (sId: string) => {
-    setNotasExpandidas((prev) => ({ ...prev, [sId]: !prev[sId] }));
+  const alternarDetalleSerie = (sId: string) => {
+    setEjercicios((prev) =>
+      prev.map((ej) => ({
+        ...ej,
+        series: ej.series.map((s) =>
+          s.id === sId ? { ...s, expandido: !s.expandido } : s
+        ),
+      }))
+    );
+  };
+
+  const alternarUnilateral = (ejIndex: number) => {
+    setEjercicios(
+      ejercicios.map((ej, i) => (i === ejIndex ? { ...ej, esUnilateral: !ej.esUnilateral } : ej))
+    );
   };
 
   useEffect(() => {
@@ -334,8 +350,6 @@ export default function GestionarRutinaModal({
             const sDetail = parsed.detallesSets[i];
             let pesoStr = sDetail?.pesoD || (e.peso ? e.peso.toString() : '');
             let repsStr = sDetail?.repsD || (e.repeticiones ? e.repeticiones.toString() : '');
-            let pesoIStr = sDetail?.pesoI || '';
-            let repsIStr = sDetail?.repsI || '';
             let rirStr = sDetail?.rir || '';
             let notaStr = sDetail?.nota || '';
 
@@ -356,14 +370,13 @@ export default function GestionarRutinaModal({
               id: i.toString() + Math.random().toString(),
               peso: pesoStr,
               reps: repsStr,
-              pesoI: pesoIStr,
-              repsI: repsIStr,
-              repsMin: repsMinGuardadas,
-              repsMax: repsMaxGuardadas,
               rir: rirStr,
               nota: notaStr,
+              repsMin: repsMinGuardadas,
+              repsMax: repsMaxGuardadas,
               repsParciales: sDetail?.repsParciales || 0,
               esDropset: Boolean(sDetail?.esDropset),
+              expandido: false,
             };
           });
 
@@ -391,8 +404,6 @@ export default function GestionarRutinaModal({
     return () => clearTimeout(timer);
   }, [visible, rutinaParaEditar, planIdInicial]);
 
-
-  // Modificar Ejercicio
   const cambiarNombreEjercicio = (index: number, val: string) => {
     setEjercicios(
       ejercicios.map((ej, i) => (i === index ? { ...ej, nombre: val } : ej))
@@ -408,7 +419,6 @@ export default function GestionarRutinaModal({
     setEjercicios(ejercicios.filter((_, i) => i !== index));
   };
 
-  // Modificar Series de un Ejercicio
   const agregarSerieAEjercicio = (ejIndex: number) => {
     setEjercicios(
       ejercicios.map((ej, i) => {
@@ -451,12 +461,6 @@ export default function GestionarRutinaModal({
     );
   };
 
-  const alternarUnilateral = (ejIndex: number) => {
-    setEjercicios(
-      ejercicios.map((ej, i) => (i === ejIndex ? { ...ej, esUnilateral: !ej.esUnilateral } : ej))
-    );
-  };
-
   const guardar = () => {
     if (guardando || selectorRecienCerrado()) return;
     setGuardando(true);
@@ -478,46 +482,6 @@ export default function GestionarRutinaModal({
         const repsPrimera = rangoPrimero?.repsMin ?? null;
         const pesoPrimero = primeraSerie?.peso ? Number(primeraSerie.peso) : null;
 
-        const tieneDatos = ej.series.some((s) => Boolean(s.peso || s.reps || s.pesoI || s.repsI || s.rir || s.nota));
-        const resumenSeries = tieneDatos
-          ? ej.series
-              .map((s, idx) => {
-                if (ej.esUnilateral) {
-                  const pD = s.peso ? `${s.peso}k` : '';
-                  const rD = s.reps ? `${s.reps}r` : '';
-                  const strD = [pD, rD].filter(Boolean).join(' ');
-
-                  const pesoIVal = s.pesoI !== undefined && s.pesoI !== '' ? s.pesoI : s.peso;
-                  const repsIVal = s.repsI !== undefined && s.repsI !== '' ? s.repsI : s.reps;
-                  const pI = pesoIVal ? `${pesoIVal}k` : '';
-                  const rI = repsIVal ? `${repsIVal}r` : '';
-                  const strI = [pI, rI].filter(Boolean).join(' ');
-
-                  const rir = s.rir ? `RIR ${s.rir}` : '';
-                  const n = s.nota ? `[${s.nota}]` : '';
-                  const parcialStr = s.repsParciales ? `+${s.repsParciales}p` : '';
-                  const dropStr = s.esDropset ? '↓' : '';
-
-                  const resumenBrazo = `D ${strD} | I ${strI}`.trim();
-                  return `${idx + 1}ª: ${[resumenBrazo, parcialStr, dropStr, rir, n].filter(Boolean).join(' ')}`;
-                } else {
-                  const p = s.peso ? `${s.peso}k` : '';
-                  const r = s.reps ? `${s.reps}r` : '';
-                  const parcialStr = s.repsParciales ? `+${s.repsParciales}p` : '';
-                  const dropStr = s.esDropset ? '↓' : '';
-                  const rir = s.rir ? `RIR ${s.rir}` : '';
-                  const n = s.nota ? `[${s.nota}]` : '';
-                  return `${idx + 1}ª: ${[p, r, parcialStr, dropStr, rir, n].filter(Boolean).join(' ')}`;
-                }
-              })
-              .join(' • ')
-          : '';
-
-        const tagU = ej.esUnilateral ? '[U] ' : '';
-        const nombreLimpio = ej.nombre.trim().replace(/^\[U(NILATERAL)?\]\s*/i, '');
-        const nombreBase = tagU + nombreLimpio;
-        const nombreFinal = resumenSeries ? `${nombreBase} (${resumenSeries})` : nombreBase;
-
         const rangosSeries = ej.series.map((serie) => {
           const rango = serie.reps.trim() ? parsearRangoRepeticiones(serie.reps) : null;
           if (serie.reps.trim() && !rango) {
@@ -527,7 +491,7 @@ export default function GestionarRutinaModal({
         });
 
         return {
-          nombre: nombreFinal,
+          nombre: ej.nombre.trim(),
           series: numSeriesTotal,
           repeticiones: repsPrimera,
           peso: pesoPrimero,
@@ -546,7 +510,6 @@ export default function GestionarRutinaModal({
       } else {
         await crearRutina(nombreRutina.trim(), payloadEjercicios, planId, diaSugerido);
       }
-
 
       onGuardado();
       onClose();
@@ -940,8 +903,6 @@ export default function GestionarRutinaModal({
 
               {ejercicios.map((ej, ejIdx) => {
                 const gifInfo = obtenerGifEjercicio(ej.nombre);
-                const musculo = ej.grupoMuscular || gifInfo.muscle || 'Cuerpo';
-                const equipo = ej.equipo || gifInfo.equipment || 'Libre';
 
                 return (
                   <View key={ej.id} style={styles.exerciseCard}>
@@ -953,123 +914,290 @@ export default function GestionarRutinaModal({
                       </View>
 
                       <View style={styles.exerciseHeaderCopy}>
-                        <Text style={styles.exerciseKicker}>Ejercicio</Text>
-                        <Text style={styles.exerciseTitle} numberOfLines={1}>
-                          {ej.nombre.trim() || 'Nuevo ejercicio'}
-                        </Text>
+                        <RutinaTextInput
+                          placeholder="Nombre del ejercicio"
+                          value={ej.nombre}
+                          onChangeText={(val) =>
+                            cambiarNombreEjercicio(ejIdx, val)
+                          }
+                          inputMode="text"
+                          keyboardType="default"
+                          autoCapitalize="words"
+                          autoCorrect={false}
+                          returnKeyType="done"
+                          enterKeyHint="done"
+                          style={styles.exerciseNameInput}
+                          accessibilityLabel={`Nombre del ejercicio ${ejIdx + 1}`}
+                        />
+
+                        <View style={styles.exerciseMetaRow}>
+                          <Pressable
+                            onPress={() => {
+                              vibrarBoton();
+                              alternarUnilateral(ejIdx);
+                            }}
+                            style={({ pressed }) => [
+                              styles.unilateralChip,
+                              ej.esUnilateral && styles.unilateralChipActive,
+                              pressed && styles.unilateralChipPressed,
+                            ]}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: ej.esUnilateral }}
+                            accessibilityLabel="Alternar ejercicio unilateral"
+                          >
+                            <Ionicons
+                              name={
+                                ej.esUnilateral
+                                  ? 'hand-left-outline'
+                                  : 'body-outline'
+                              }
+                              size={11}
+                              color={ej.esUnilateral ? noir.mint : noir.muted}
+                            />
+                            <Text
+                              style={[
+                                styles.unilateralText,
+                                ej.esUnilateral && styles.unilateralTextActive,
+                              ]}
+                            >
+                              {ej.esUnilateral ? 'D/I' : 'Bilateral'}
+                            </Text>
+                          </Pressable>
+
+                          <View style={styles.seriesPill}>
+                            <Ionicons
+                              name="stopwatch-outline"
+                              size={11}
+                              color={noir.muted2}
+                            />
+                            <Text style={styles.seriesPillText}>
+                              {ej.series.length} serie
+                              {ej.series.length !== 1 ? 's' : ''}
+                            </Text>
+                          </View>
+
+                          {ejercicios.length > 1 ? (
+                            <Pressable
+                              onPress={() => quitarEjercicio(ejIdx)}
+                              style={({ pressed }) => [
+                                styles.exerciseRemove,
+                                pressed && styles.pressedSoft,
+                              ]}
+                              hitSlop={6}
+                              accessibilityRole="button"
+                              accessibilityLabel="Quitar ejercicio"
+                            >
+                              <Ionicons
+                                name="trash-outline"
+                                size={13}
+                                color={DANGER}
+                              />
+                            </Pressable>
+                          ) : null}
+                        </View>
                       </View>
 
-                      <Pressable
-                        onPress={() => {
-                          vibrarBoton();
-                          alternarUnilateral(ejIdx);
-                        }}
-                        style={({ pressed }) => [
-                          styles.unilateralChip,
-                          ej.esUnilateral && styles.unilateralChipActive,
-                          pressed && styles.unilateralChipPressed,
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: ej.esUnilateral }}
-                        accessibilityLabel="Alternar ejercicio unilateral"
-                      >
-                        <Ionicons
-                          name={
-                            ej.esUnilateral
-                              ? 'hand-left-outline'
-                              : 'body-outline'
-                          }
-                          size={11}
-                          color={ej.esUnilateral ? noir.mint : noir.muted}
-                        />
-                        <Text
-                          style={[
-                            styles.unilateralText,
-                            ej.esUnilateral && styles.unilateralTextActive,
-                          ]}
-                        >
-                          {ej.esUnilateral ? 'D/I' : 'Bilateral'}
-                        </Text>
-                      </Pressable>
+                      {ej.gifUrl || gifInfo.gifUrl ? (
+                        <View style={styles.swapGifWrap}>
+                          <Pressable
+                            onPress={() => abrirBibliotecaParaEjercicio(ejIdx)}
+                            style={({ pressed }) => [
+                              styles.swapButton,
+                              pressed && styles.pressedSoft,
+                            ]}
+                            hitSlop={4}
+                            accessibilityRole="button"
+                            accessibilityLabel="Cambiar ejercicio"
+                          >
+                            <Ionicons
+                              name="swap-horizontal"
+                              size={14}
+                              color={noir.platinum}
+                            />
+                            <Text style={styles.swapText}>Cambiar</Text>
+                          </Pressable>
+                          <View style={styles.gifBox}>
+                            <EjercicioGif
+                              uri={ej.gifUrl || gifInfo.gifUrl}
+                              style={styles.gifPreview}
+                              contentFit="contain"
+                              animated={false}
+                            />
+                          </View>
+                        </View>
+                      ) : null}
 
-                      {ejercicios.length > 1 ? (
+                      {!ej.gifUrl && !gifInfo.gifUrl && ej.nombre.trim().length > 0 ? (
                         <Pressable
-                          onPress={() => quitarEjercicio(ejIdx)}
+                          onPress={() => abrirBibliotecaParaEjercicio(ejIdx)}
                           style={({ pressed }) => [
-                            styles.exerciseRemove,
+                            styles.libraryInline,
                             pressed && styles.pressedSoft,
                           ]}
-                          hitSlop={6}
                           accessibilityRole="button"
-                          accessibilityLabel="Quitar ejercicio"
+                          accessibilityLabel="Seleccionar ejercicio de la biblioteca"
                         >
+                          <View style={styles.libraryOrb}>
+                            <Ionicons
+                              name="barbell"
+                              size={17}
+                              color={noir.pearl}
+                            />
+                          </View>
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={styles.libraryInlineTitle}>
+                              Seleccionar de la biblioteca
+                            </Text>
+                            <Text
+                              style={styles.libraryInlineSub}
+                              numberOfLines={1}
+                            >
+                              1.300+ ejercicios con técnica y GIF
+                            </Text>
+                          </View>
                           <Ionicons
-                            name="trash-outline"
-                            size={13}
-                            color={DANGER}
+                            name="chevron-forward"
+                            size={15}
+                            color={noir.muted2}
                           />
                         </Pressable>
                       ) : null}
                     </View>
 
                     {ej.nombre.trim().length > 0 ? (
-                      <View style={styles.exercisePreview}>
-                        <View style={styles.gifBox}>
-                          <EjercicioGif
-                            uri={ej.gifUrl || gifInfo.gifUrl}
-                            style={styles.gifPreview}
-                            contentFit="contain"
-                            animated={false}
-                          />
+                      <View style={styles.seriesPanel}>
+                        <View style={styles.seriesHeaderRow}>
+                          <Text style={styles.seriesHeaderLabel}>
+                            KG
+                          </Text>
+                          <Text style={styles.seriesHeaderLabel}>
+                            REPS
+                          </Text>
+                          <View style={{ width: 44 }} />
                         </View>
 
-                        <View style={styles.exercisePreviewCopy}>
-                          <RutinaTextInput
-                            placeholder="Nombre del ejercicio"
-                            value={ej.nombre}
-                            onChangeText={(val) =>
-                              cambiarNombreEjercicio(ejIdx, val)
-                            }
-                            inputMode="text"
-                            keyboardType="default"
-                            autoCapitalize="words"
-                            autoCorrect={false}
-                            returnKeyType="done"
-                            enterKeyHint="done"
-                            style={styles.exerciseNameInput}
-                            accessibilityLabel={`Nombre del ejercicio ${ejIdx + 1}`}
-                          />
+                        {ej.series.map((s, sIdx) => {
+                          const notaAbierta = Boolean(s.expandido || s.nota?.trim());
 
-                          <View style={styles.tagRow}>
-                            <View style={styles.tagMuscle}>
-                              <Text style={styles.tagMuscleText}>
-                                {musculo.toUpperCase()}
-                              </Text>
+                          return (
+                            <View key={s.id} style={styles.seriesRowBlock}>
+                              <View style={styles.seriesRow}>
+                                <SerieCell
+                                  placeholder="100"
+                                  keyboardType="decimal-pad"
+                                  inputMode="decimal"
+                                  returnKeyType="next"
+                                  enterKeyHint="next"
+                                  autoCorrect={false}
+                                  selectTextOnFocus
+                                  value={s.peso}
+                                  onChangeText={(val) =>
+                                    cambiarCampoSerie(ejIdx, sIdx, 'peso', val)
+                                  }
+                                  style={{ flex: 1.2 }}
+                                />
+
+                                <SerieCell
+                                  placeholder="10"
+                                  keyboardType="number-pad"
+                                  inputMode="numeric"
+                                  returnKeyType="next"
+                                  enterKeyHint="next"
+                                  autoCorrect={false}
+                                  selectTextOnFocus
+                                  value={s.reps}
+                                  onChangeText={(val) =>
+                                    cambiarCampoSerie(ejIdx, sIdx, 'reps', val)
+                                  }
+                                  style={{ flex: 1.2 }}
+                                />
+
+                                <Pressable
+                                  onPress={() => alternarDetalleSerie(s.id)}
+                                  hitSlop={6}
+                                  style={[
+                                    styles.detailToggle,
+                                    s.expandido && styles.detailToggleActive,
+                                  ]}
+                                  accessibilityRole="button"
+                                  accessibilityLabel="Ver detalles de la serie"
+                                >
+                                  <Ionicons
+                                    name={s.expandido ? 'chevron-up' : 'chevron-down'}
+                                    size={13}
+                                    color={s.expandido ? noir.info : noir.muted2}
+                                  />
+                                </Pressable>
+
+                                <Pressable
+                                  onPress={() =>
+                                    quitarSerieDeEjercicio(ejIdx, sIdx)
+                                  }
+                                  disabled={ej.series.length === 1}
+                                  style={[
+                                    styles.removeSerie,
+                                    ej.series.length === 1 && { opacity: 0.22 },
+                                  ]}
+                                  hitSlop={6}
+                                  accessibilityRole="button"
+                                  accessibilityLabel="Quitar serie"
+                                >
+                                  <Ionicons
+                                    name="close"
+                                    size={13}
+                                    color={noir.muted2}
+                                  />
+                                </Pressable>
+                              </View>
+
+                              {notaAbierta ? (
+                                <View style={styles.detailRow}>
+                                  <View style={styles.detailLabel}>
+                                    {s.expandido ? 'Detalles' : 'Nota'}
+                                  </View>
+                                  <SerieCell
+                                    placeholder={
+                                      s.expandido
+                                        ? 'RIR · Nota · Peso/Reps otro brazo'
+                                        : 'Nota de la serie (fallo, técnica…)'
+                                    }
+                                    keyboardType="default"
+                                    inputMode="text"
+                                    autoCapitalize="sentences"
+                                    returnKeyType="done"
+                                    enterKeyHint="done"
+                                    autoCorrect={false}
+                                    selectTextOnFocus
+                                    value={
+                                      s.expandido && s.pesoI !== undefined
+                                        ? `${s.pesoI}k ${s.repsI || ''}r · RIR ${s.rir || ''} · ${s.nota || ''}`.trim()
+                                        : s.nota || ''
+                                    }
+                                    onChangeText={(val) =>
+                                      cambiarCampoSerie(ejIdx, sIdx, 'nota', val)
+                                    }
+                                    style={[
+                                      styles.serieNote,
+                                      styles.detailInput,
+                                    ]}
+                                  />
+                                </View>
+                              ) : null}
                             </View>
-                            <View style={styles.tagNeutral}>
-                              <Text style={styles.tagNeutralText}>
-                                {equipo.toUpperCase()}
-                              </Text>
-                            </View>
-                          </View>
-                        </View>
+                          );
+                        })}
 
                         <Pressable
-                          onPress={() => abrirBibliotecaParaEjercicio(ejIdx)}
+                          onPress={() => agregarSerieAEjercicio(ejIdx)}
                           style={({ pressed }) => [
-                            styles.swapButton,
-                            pressed && styles.pressedSoft,
+                            styles.addSerieButton,
+                            pressed && { opacity: 0.8 },
                           ]}
-                          hitSlop={4}
                           accessibilityRole="button"
-                          accessibilityLabel="Cambiar ejercicio"
+                          accessibilityLabel="Añadir serie"
                         >
-                          <Ionicons
-                            name="swap-horizontal"
-                            size={14}
-                            color={noir.platinum}
-                          />
-                          <Text style={styles.swapText}>Cambiar</Text>
+                          <Ionicons name="add" size={14} color={noir.platinum} />
+                          <Text style={styles.addSerieText}>Añadir serie</Text>
                         </Pressable>
                       </View>
                     ) : (
@@ -1123,425 +1251,6 @@ export default function GestionarRutinaModal({
                           style={styles.manualInput}
                           accessibilityLabel={`Nombre manual del ejercicio ${ejIdx + 1}`}
                         />
-                      </View>
-                    )}
-
-                    {ej.esUnilateral ? (
-                      <View style={styles.seriesPanel}>
-                        <View style={styles.seriesHeaderRow}>
-                          <Text
-                            style={[
-                              styles.seriesHeaderLabel,
-                              { width: 27 },
-                            ]}
-                          >
-                            ST
-                          </Text>
-                          <Text
-                            style={[
-                              styles.seriesHeaderLabel,
-                              styles.seriesHeaderAccentD,
-                              { flex: 2 },
-                            ]}
-                          >
-                            DERECHO (D)
-                          </Text>
-                          <Text
-                            style={[
-                              styles.seriesHeaderLabel,
-                              styles.seriesHeaderAccentI,
-                              { flex: 2 },
-                            ]}
-                          >
-                            IZQUIERDO (I)
-                          </Text>
-                          <Text
-                            style={[
-                              styles.seriesHeaderLabel,
-                              { flex: 1 },
-                            ]}
-                          >
-                            RIR
-                          </Text>
-                          <View style={{ width: 24 }} />
-                        </View>
-
-                        {ej.series.map((s, sIdx) => (
-                          <View key={s.id} style={styles.seriesRow}>
-                            <View style={styles.serieIndex}>
-                              <Text style={styles.serieIndexText}>
-                                #{sIdx + 1}
-                              </Text>
-                            </View>
-
-                            <View
-                              style={{
-                                flex: 2,
-                                minWidth: 0,
-                                flexDirection: 'row',
-                                gap: 3,
-                              }}
-                            >
-                              <SerieCell
-                                placeholder="KG"
-                                keyboardType="decimal-pad"
-                                inputMode="decimal"
-                                returnKeyType="next"
-                                enterKeyHint="next"
-                                autoCorrect={false}
-                                selectTextOnFocus
-                                value={s.peso}
-                                onChangeText={(val) =>
-                                  cambiarCampoSerie(ejIdx, sIdx, 'peso', val)
-                                }
-                                style={{ flex: 1 }}
-                              />
-                              <SerieCell
-                                placeholder="REPS"
-                                keyboardType="number-pad"
-                                inputMode="numeric"
-                                returnKeyType="next"
-                                enterKeyHint="next"
-                                autoCorrect={false}
-                                selectTextOnFocus
-                                value={s.reps}
-                                onChangeText={(val) =>
-                                  cambiarCampoSerie(ejIdx, sIdx, 'reps', val)
-                                }
-                                style={{ flex: 1 }}
-                              />
-                            </View>
-
-                            <View
-                              style={{
-                                flex: 2,
-                                minWidth: 0,
-                                flexDirection: 'row',
-                                gap: 3,
-                              }}
-                            >
-                              <SerieCell
-                                placeholder="KG"
-                                keyboardType="decimal-pad"
-                                inputMode="decimal"
-                                returnKeyType="next"
-                                enterKeyHint="next"
-                                autoCorrect={false}
-                                selectTextOnFocus
-                                value={
-                                  s.pesoI !== undefined ? s.pesoI : s.peso
-                                }
-                                onChangeText={(val) =>
-                                  cambiarCampoSerie(ejIdx, sIdx, 'pesoI', val)
-                                }
-                                style={{ flex: 1 }}
-                              />
-                              <SerieCell
-                                placeholder="REPS"
-                                keyboardType="number-pad"
-                                inputMode="numeric"
-                                returnKeyType="next"
-                                enterKeyHint="next"
-                                autoCorrect={false}
-                                selectTextOnFocus
-                                value={
-                                  s.repsI !== undefined ? s.repsI : s.reps
-                                }
-                                onChangeText={(val) =>
-                                  cambiarCampoSerie(ejIdx, sIdx, 'repsI', val)
-                                }
-                                style={{ flex: 1 }}
-                              />
-                            </View>
-
-                            <SerieCell
-                              placeholder="RIR"
-                              keyboardType="number-pad"
-                              inputMode="numeric"
-                              maxLength={2}
-                              returnKeyType="next"
-                              enterKeyHint="next"
-                              autoCorrect={false}
-                              selectTextOnFocus
-                              value={s.rir}
-                              onChangeText={(val) =>
-                                cambiarCampoSerie(ejIdx, sIdx, 'rir', val)
-                              }
-                              style={{ flex: 1 }}
-                            />
-
-                            <Pressable
-                              onPress={() =>
-                                quitarSerieDeEjercicio(ejIdx, sIdx)
-                              }
-                              disabled={ej.series.length === 1}
-                              style={[
-                                styles.removeSerie,
-                                ej.series.length === 1 && { opacity: 0.22 },
-                              ]}
-                              hitSlop={6}
-                              accessibilityRole="button"
-                              accessibilityLabel="Quitar serie"
-                            >
-                              <Ionicons
-                                name="close"
-                                size={13}
-                                color={noir.muted2}
-                              />
-                            </Pressable>
-                          </View>
-                        ))}
-
-                        <Pressable
-                          onPress={() => agregarSerieAEjercicio(ejIdx)}
-                          style={({ pressed }) => [
-                            styles.addSerieButton,
-                            pressed && { opacity: 0.8 },
-                          ]}
-                          accessibilityRole="button"
-                          accessibilityLabel="Añadir serie"
-                        >
-                          <Ionicons name="add" size={14} color={noir.platinum} />
-                          <Text style={styles.addSerieText}>Añadir serie</Text>
-                        </Pressable>
-                      </View>
-                    ) : (
-                      <View style={styles.seriesPanel}>
-                        <View style={styles.seriesHeaderRow}>
-                          <Text
-                            style={[
-                              styles.seriesHeaderLabel,
-                              { width: 27 },
-                            ]}
-                          >
-                            ST
-                          </Text>
-                          <Text
-                            style={[
-                              styles.seriesHeaderLabel,
-                              { flex: 1.2 },
-                            ]}
-                          >
-                            KG
-                          </Text>
-                          <Text
-                            style={[
-                              styles.seriesHeaderLabel,
-                              { flex: 1.2 },
-                            ]}
-                          >
-                            REPS
-                          </Text>
-                          <Text
-                            style={[
-                              styles.seriesHeaderLabel,
-                              { flex: 1 },
-                            ]}
-                          >
-                            RIR
-                          </Text>
-                          {isLandscape || isTablet ? (
-                            <Text
-                              style={[
-                                styles.seriesHeaderLabel,
-                                { flex: 1.5 },
-                              ]}
-                            >
-                              NOTAS
-                            </Text>
-                          ) : (
-                            <View style={{ width: 30 }} />
-                          )}
-                          <View style={{ width: 24 }} />
-                        </View>
-
-                        {ej.series.map((s, sIdx) => {
-                          const tieneNota = Boolean(s.nota && s.nota.trim());
-                          const notaAbierta = Boolean(
-                            notasExpandidas[s.id] || tieneNota
-                          );
-
-                          return (
-                            <View key={s.id} style={styles.seriesRowBlock}>
-                              <View style={styles.seriesRow}>
-                                <View style={styles.serieIndex}>
-                                  <Text style={styles.serieIndexText}>
-                                    #{sIdx + 1}
-                                  </Text>
-                                </View>
-
-                                <SerieCell
-                                  placeholder="100"
-                                  keyboardType="decimal-pad"
-                                  inputMode="decimal"
-                                  returnKeyType="next"
-                                  enterKeyHint="next"
-                                  autoCorrect={false}
-                                  selectTextOnFocus
-                                  value={s.peso}
-                                  onChangeText={(val) =>
-                                    cambiarCampoSerie(
-                                      ejIdx,
-                                      sIdx,
-                                      'peso',
-                                      val
-                                    )
-                                  }
-                                  style={{ flex: 1.2 }}
-                                />
-
-                                <SerieCell
-                                  placeholder="10"
-                                  keyboardType="number-pad"
-                                  inputMode="numeric"
-                                  returnKeyType="next"
-                                  enterKeyHint="next"
-                                  autoCorrect={false}
-                                  selectTextOnFocus
-                                  value={s.reps}
-                                  onChangeText={(val) =>
-                                    cambiarCampoSerie(
-                                      ejIdx,
-                                      sIdx,
-                                      'reps',
-                                      val
-                                    )
-                                  }
-                                  style={{ flex: 1.2 }}
-                                />
-
-                                <SerieCell
-                                  placeholder="2"
-                                  keyboardType="number-pad"
-                                  inputMode="numeric"
-                                  maxLength={2}
-                                  returnKeyType="next"
-                                  enterKeyHint="next"
-                                  autoCorrect={false}
-                                  selectTextOnFocus
-                                  value={s.rir}
-                                  onChangeText={(val) =>
-                                    cambiarCampoSerie(
-                                      ejIdx,
-                                      sIdx,
-                                      'rir',
-                                      val
-                                    )
-                                  }
-                                  style={{ flex: 1 }}
-                                />
-
-                                {isLandscape || isTablet ? (
-                                  <SerieCell
-                                    placeholder="Fallo / técnica"
-                                    inputMode="text"
-                                    keyboardType="default"
-                                    autoCapitalize="sentences"
-                                    returnKeyType="done"
-                                    enterKeyHint="done"
-                                    value={s.nota}
-                                    onChangeText={(val) =>
-                                      cambiarCampoSerie(
-                                        ejIdx,
-                                        sIdx,
-                                        'nota',
-                                        val
-                                      )
-                                    }
-                                    style={[
-                                      styles.serieNote,
-                                      { flex: 1.5 },
-                                    ]}
-                                  />
-                                ) : (
-                                  <Pressable
-                                    onPress={() => alternarNotaSerie(s.id)}
-                                    hitSlop={6}
-                                    style={[
-                                      styles.noteToggle,
-                                      tieneNota && styles.noteToggleActive,
-                                    ]}
-                                    accessibilityRole="button"
-                                    accessibilityLabel="Alternar nota de la serie"
-                                  >
-                                    <Ionicons
-                                      name={
-                                        tieneNota
-                                          ? 'document-text'
-                                          : 'document-text-outline'
-                                      }
-                                      size={15}
-                                      color={
-                                        tieneNota
-                                          ? noir.champagne
-                                          : noir.muted
-                                      }
-                                    />
-                                  </Pressable>
-                                )}
-
-                                <Pressable
-                                  onPress={() =>
-                                    quitarSerieDeEjercicio(ejIdx, sIdx)
-                                  }
-                                  disabled={ej.series.length === 1}
-                                  style={[
-                                    styles.removeSerie,
-                                    ej.series.length === 1 && { opacity: 0.22 },
-                                  ]}
-                                  hitSlop={6}
-                                  accessibilityRole="button"
-                                  accessibilityLabel="Quitar serie"
-                                >
-                                  <Ionicons
-                                    name="close"
-                                    size={13}
-                                    color={noir.muted2}
-                                  />
-                                </Pressable>
-                              </View>
-
-                              {!isLandscape && !isTablet && notaAbierta ? (
-                                <View style={styles.noteRow}>
-                                  <SerieCell
-                                    placeholder="Nota de la serie (fallo, drop set, técnica…)"
-                                    inputMode="text"
-                                    keyboardType="default"
-                                    autoCapitalize="sentences"
-                                    returnKeyType="done"
-                                    enterKeyHint="done"
-                                    value={s.nota}
-                                    onChangeText={(val) =>
-                                      cambiarCampoSerie(
-                                        ejIdx,
-                                        sIdx,
-                                        'nota',
-                                        val
-                                      )
-                                    }
-                                    style={[
-                                      styles.serieNote,
-                                      styles.noteInput,
-                                    ]}
-                                  />
-                                </View>
-                              ) : null}
-                            </View>
-                          );
-                        })}
-
-                        <Pressable
-                          onPress={() => agregarSerieAEjercicio(ejIdx)}
-                          style={({ pressed }) => [
-                            styles.addSerieButton,
-                            pressed && { opacity: 0.8 },
-                          ]}
-                          accessibilityRole="button"
-                          accessibilityLabel="Añadir serie"
-                        >
-                          <Ionicons name="add" size={14} color={noir.platinum} />
-                          <Text style={styles.addSerieText}>Añadir serie</Text>
-                        </Pressable>
                       </View>
                     )}
                   </View>
