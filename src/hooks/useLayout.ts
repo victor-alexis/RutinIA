@@ -57,6 +57,9 @@ export type Layout = {
   isKeyboardVisible: boolean;
   /** Altura total de la barra de pestañas (contentHeight + barBottomPadding) */
   tabBarHeight: number;
+  /** Altura del dock y separación respecto al área segura inferior. */
+  tabBarContentHeight: number;
+  tabBarBottomOffset: number;
   /** Relleno inferior optimizado de la barra sobre el borde físico (≈10 px portrait / 4 px landscape) */
   barBottomPadding: number;
   /** Typography scale (slightly adjusted on isCompact) */
@@ -135,11 +138,10 @@ export function useLayout(): Layout {
   // Safe bottom padding para barras de pestañas, docks y scrollviews (exacto sin dobles fallbacks)
   const safeBottom = resolvedBottomInset;
 
-  // Altura estandarizada de la barra de pestañas:
-  // contentHeight (52 vertical / 44 horizontal) + barBottomPadding (Math.max(8, Math.round(bottomInset * 0.3)) en portrait / 4 en landscape)
-  const contentHeight = isLandscape ? 44 : 52;
+  const tabBarContentHeight = isLandscape ? 48 : 62;
+  const tabBarBottomOffset = Math.max(safeBottom, 4) + (isLandscape ? 4 : 8);
   const barBottomPadding = isLandscape ? 4 : Math.max(8, Math.round(resolvedBottomInset * 0.3));
-  const tabBarHeight = contentHeight + barBottomPadding;
+  const tabBarHeight = tabBarContentHeight + tabBarBottomOffset;
 
   // Web visualViewport & Native Keyboard listener
   useEffect(() => {
@@ -207,6 +209,8 @@ export function useLayout(): Layout {
     bottomInset: resolvedBottomInset,
     safeBottom,
     tabBarHeight,
+    tabBarContentHeight,
+    tabBarBottomOffset,
     barBottomPadding,
     leftInset: insets.left,
     rightInset: insets.right,

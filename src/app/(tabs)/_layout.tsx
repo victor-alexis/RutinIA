@@ -4,6 +4,7 @@ import BarraPestanasSpotlight from '../../componentes/navegacion/BarraPestanasSp
 export default function TabsLayout() {
   return (
     <Tabs
+      initialRouteName="index"
       tabBar={(props) => <BarraPestanasSpotlight {...props} />}
       screenOptions={{
         headerShown: false,
@@ -19,10 +20,10 @@ export default function TabsLayout() {
       }}
     >
       <Tabs.Screen name="progreso" options={{ title: 'Progreso' }} />
+      <Tabs.Screen name="index" options={{ title: 'Home' }} />
       <Tabs.Screen name="rutinas" options={{ title: 'Rutinas' }} />
-      <Tabs.Screen name="index" options={{ title: 'Semana' }} />
-      <Tabs.Screen name="notas" options={{ title: 'Notas' }} />
-      <Tabs.Screen name="calendario" options={{ title: 'Calendario' }} />
+      <Tabs.Screen name="notas" options={{ title: 'Notas', href: null }} />
+      <Tabs.Screen name="calendario" options={{ title: 'Calendario', href: null }} />
     </Tabs>
   );
 }
