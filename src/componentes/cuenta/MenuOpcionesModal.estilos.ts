@@ -801,6 +801,19 @@ export const styles = StyleSheet.create({
     fontFamily: fuentes.semiBold,
     fontSize: 10.5,
   },
+  quitarFotoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    marginTop: 1,
+  },
+  quitarFotoTexto: {
+    color: noir.muted2,
+    fontFamily: fuentes.medium,
+    fontSize: 9.5,
+  },
   seccionTitulo: {
     color: noir.muted2,
     fontFamily: fuentes.bold,

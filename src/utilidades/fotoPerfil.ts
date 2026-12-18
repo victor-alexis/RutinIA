@@ -1,4 +1,3 @@
-import { Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { eliminarLocal, escribirLocal, leerLocal } from './almacenamientoLocal';
@@ -12,20 +11,14 @@ const LIMITE_ORIGEN_BYTES = 5 * 1024 * 1024; // 5 MB
 const CLAVE_AVATAR_LOCAL = 'avatar_data_url';
 
 /**
- * Abre la biblioteca de fotos del dispositivo (o el selector de archivos en web/PWA),
+ * Abre la galería de fotos del dispositivo (o el selector de archivos en web/PWA),
  * valida tipo y tamaño, recorta al centro en cuadrado y reduce a 512×512 (JPEG calidad 0.8).
  * Si el usuario cancela, devuelve null sin lanzar error.
  */
 export async function seleccionarFotoPerfil(): Promise<FotoPerfilProcesada | null> {
-  if (Platform.OS !== 'web') {
-    const permiso = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permiso.granted) {
-      throw new Error(
-        'Rutinia necesita permiso para acceder a tu galería de fotos y elegir tu imagen de perfil.'
-      );
-    }
-  }
-
+  // El selector nativo de fotos no requiere permisos de biblioteca para elegir
+  // una imagen. Evitamos bloquear el flujo cuando el usuario ha restringido el
+  // acceso, ya que el picker del sistema sigue funcionando.
   const resultado = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
     allowsEditing: true,

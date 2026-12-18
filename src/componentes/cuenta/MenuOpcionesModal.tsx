@@ -1,7 +1,6 @@
 import { styles } from './MenuOpcionesModal.estilos';
 import React, { useEffect, useState } from 'react';
 import {
-  Alert,
   ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
@@ -652,11 +651,12 @@ export default function MenuOpcionesModal({
   // ── Foto de perfil ───────────────────────────────────────────────────────
   const elegirFotoPerfil = async () => {
     if (subiendoFoto) return;
-    const foto = await seleccionarFotoPerfil();
-    if (!foto) return;
-    setSubiendoFoto(true);
+    vibrarBoton(12);
     setAvisoPerfil(null);
     try {
+      const foto = await seleccionarFotoPerfil();
+      if (!foto) return;
+      setSubiendoFoto(true);
       await cambiarFotoPerfilActual(foto);
       setEstado(await obtenerEstadoCuentas());
       setAvisoPerfil({ tipo: 'exito', texto: 'Foto de perfil actualizada.' });
@@ -664,7 +664,7 @@ export default function MenuOpcionesModal({
     } catch (err) {
       setAvisoPerfil({
         tipo: 'error',
-        texto: err instanceof Error ? err.message : 'No se pudo subir la foto.',
+        texto: err instanceof Error ? err.message : 'No se pudo cambiar la foto.',
       });
     } finally {
       setSubiendoFoto(false);
@@ -690,19 +690,15 @@ export default function MenuOpcionesModal({
     }
   };
 
-  const mostrarAccionesAvatar = () => {
+  const solicitarQuitarFoto = () => {
     if (subiendoFoto) return;
     vibrarBoton(15);
-    const tieneAvatar = Boolean(cuentaActiva?.avatarUrl);
-    const botones: { text: string; onPress?: () => void; style?: 'destructive' | 'cancel' }[] = [
-      { text: 'Elegir de la biblioteca', onPress: () => void elegirFotoPerfil() },
-    ];
-    if (tieneAvatar) {
-      botones.push({ text: 'Quitar foto', style: 'destructive', onPress: () => void eliminarFotoPerfil() });
-    }
-    botones.push({ text: 'Cancelar', style: 'cancel' });
-
-    Alert.alert('Foto de perfil', 'Selecciona una opción', botones);
+    confirmarAccion(
+      'Quitar foto de perfil',
+      'Se quitará tu foto actual. Podrás elegir otra desde la galería cuando quieras.',
+      eliminarFotoPerfil,
+      'Quitar'
+    );
   };
 
   // ── Perfil ────────────────────────────────────────────────────────────────
@@ -1469,7 +1465,7 @@ export default function MenuOpcionesModal({
           ) : null}
           <View style={styles.perfilCabecera}>
             <Pressable
-              onPress={mostrarAccionesAvatar}
+              onPress={() => void elegirFotoPerfil()}
               disabled={subiendoFoto}
               style={({ pressed }) => [
                 styles.perfilAvatarWrap,
@@ -1477,6 +1473,7 @@ export default function MenuOpcionesModal({
               ]}
               accessibilityRole="button"
               accessibilityLabel="Cambiar foto de perfil"
+              accessibilityHint="Abre la galería para elegir una nueva foto"
             >
               <Avatar cuenta={{ ...cuentaActiva, color: colorPerfil }} size={96} />
               <View style={styles.camaraBadge}>
@@ -1505,6 +1502,22 @@ export default function MenuOpcionesModal({
                 {cuentaGoogle ? 'Cuenta de Google' : esNube ? 'Correo electrónico' : 'Perfil local'}
               </Text>
             </View>
+            {tieneAvatar ? (
+              <Pressable
+                onPress={solicitarQuitarFoto}
+                disabled={subiendoFoto}
+                hitSlop={6}
+                style={({ pressed }) => [
+                  styles.quitarFotoBtn,
+                  pressed && { opacity: 0.65 },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Quitar foto de perfil"
+              >
+                <Ionicons name="trash-outline" size={11} color={noir.muted2} />
+                <Text style={styles.quitarFotoTexto}>Quitar foto</Text>
+              </Pressable>
+            ) : null}
           </View>
         </View>
 
