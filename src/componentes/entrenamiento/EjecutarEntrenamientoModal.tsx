@@ -449,6 +449,23 @@ export default function EjecutarEntrenamientoModal({
   const [ejercicioMenu, setEjercicioMenu] = useState<number | null>(null);
   const [selectorIntercambio, setSelectorIntercambio] = useState<{ ejIdx: number; modo: 'solo_hoy' | 'rutina'; accion?: 'agregar'; posicion?: number } | null>(null);
   const selectorAtrasRef = useRef<(() => void) | null>(null);
+  // Protección contra el segundo toque de un doble toque al cerrar el selector:
+  // evita que alcance "Terminar", el botón de cerrar o el gesto Atrás de la sesión.
+  const selectorCierreRecienteRef = useRef(false);
+  const selectorCierreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const SELECTOR_CLOSE_GUARD_MS = 500;
+  const selectorRecienCerrado = () => selectorCierreRecienteRef.current;
+  const cerrarSelectorIntercambio = () => {
+    selectorCierreRecienteRef.current = true;
+    if (selectorCierreTimerRef.current) {
+      clearTimeout(selectorCierreTimerRef.current);
+    }
+    selectorCierreTimerRef.current = setTimeout(() => {
+      selectorCierreRecienteRef.current = false;
+      selectorCierreTimerRef.current = null;
+    }, SELECTOR_CLOSE_GUARD_MS);
+    setSelectorIntercambio(null);
+  };
   const [alcanceAgregar, setAlcanceAgregar] = useState<{ modo: 'solo_hoy' | 'rutina'; posicion: 'final' | 'despues' } | null>(null);
   const [reemplazoMenu, setReemplazoMenu] = useState<{ ejIdx: number } | null>(null);
   const [previaEjercicio, setPreviaEjercicio] = useState<{ ejIdx: number; nombre: string } | null>(null);
@@ -2254,6 +2271,7 @@ export default function EjecutarEntrenamientoModal({
   // Abrir Modal de Confirmación y Resumen
   // Pausa el timer automáticamente al ver el resumen para que no siga contando
   const abrirResumenConfirmacion = async () => {
+    if (selectorRecienCerrado()) return;
     if (estadoTimer && !estadoTimer.pausado) {
       const pausado = await alternarPausaTimer(estadoTimer);
       setEstadoTimer(pausado);
@@ -2560,10 +2578,11 @@ export default function EjecutarEntrenamientoModal({
           if (selectorAtrasRef.current) {
             selectorAtrasRef.current();
           } else {
-            setSelectorIntercambio(null);
+            cerrarSelectorIntercambio();
           }
           return;
         }
+        if (selectorRecienCerrado()) return;
         onClose();
       }}
     >
@@ -2663,7 +2682,10 @@ export default function EjecutarEntrenamientoModal({
                 <View style={[styles.focusHeaderShell, { paddingHorizontal: gutter }]}>
                   <View style={styles.focusTopBar}>
                     <Pressable
-                      onPress={onClose}
+                      onPress={() => {
+                        if (selectorRecienCerrado()) return;
+                        onClose();
+                      }}
                       hitSlop={10}
                       style={styles.focusChevronBtn}
                       accessibilityLabel="Cerrar entrenamiento"
@@ -3206,7 +3228,7 @@ export default function EjecutarEntrenamientoModal({
           visible
           incrustado
           atrasRef={selectorAtrasRef}
-          onClose={() => setSelectorIntercambio(null)}
+          onClose={cerrarSelectorIntercambio}
           titulo={selectorIntercambio.accion === 'agregar' ? 'Añadir ejercicio' : 'Reemplazar ejercicio'}
           subtitulo={
             selectorIntercambio.accion === 'agregar'
@@ -3219,7 +3241,7 @@ export default function EjecutarEntrenamientoModal({
           }
           onSeleccionar={(seleccionado) => {
             const pendiente = selectorIntercambio;
-            setSelectorIntercambio(null);
+            cerrarSelectorIntercambio();
             if (pendiente.accion === 'agregar') {
               void agregarEjercicioASesion(seleccionado.nombre, pendiente.modo, pendiente.posicion ?? ejerciciosState.length);
             } else {

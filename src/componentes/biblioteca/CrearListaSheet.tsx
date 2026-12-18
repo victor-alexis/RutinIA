@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,7 +17,6 @@ import {
   GRUPOS_MUSCULARES,
   colorDeGrupo,
 } from '../../servicios/bibliotecaEjercicios';
-import TecladoTextoInteligente from './TecladoTextoInteligente';
 
 interface Props {
   visible: boolean;
@@ -37,6 +38,7 @@ function CrearListaContenido({
   onCrear,
 }: Omit<Props, 'visible'>) {
   const { isTablet, contentMaxWidth, barBottomPadding } = useLayout();
+  const textInputRef = useRef<TextInput>(null);
   const [nombre, setNombre] = useState('');
   const [grupo, setGrupo] = useState(grupoInicial || 'todos');
   const [tecladoVisible, setTecladoVisible] = useState(false);
@@ -93,39 +95,77 @@ function CrearListaContenido({
           </Pressable>
         </View>
 
-        <Pressable
-          onPress={() => {
-            vibrarBoton(10);
-            setTecladoVisible(true);
-          }}
-          style={({ pressed }) => [
+        <View
+          style={[
             styles.nameField,
             tecladoVisible && styles.nameFieldActiva,
-            pressed && { opacity: 0.9 },
           ]}
-          accessibilityRole="button"
-          accessibilityLabel="Escribir nombre de la lista"
         >
           <View style={styles.nameIcon}>
             <Ionicons name="create-outline" size={15} color={noir.info} />
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.nameLabel}>NOMBRE DE LA LISTA</Text>
-            <Text
-              style={[styles.nameValue, !nombreLimpio && styles.namePlaceholder]}
-              numberOfLines={1}
-            >
-              {nombreLimpio || 'Ej. Empuje pesado, Pierna A…'}
-            </Text>
-          </View>
-          <View style={styles.nameKeyboardIcon}>
-            <Ionicons
-              name={tecladoVisible ? 'chevron-down' : 'keypad-outline'}
-              size={16}
-              color={tecladoVisible ? noir.mint : noir.muted}
+            <TextInput
+              ref={textInputRef}
+              value={nombre}
+              onChangeText={setNombre}
+              placeholder="Ej. Empuje pesado, Pierna A…"
+              placeholderTextColor={noir.muted2}
+              returnKeyType="done"
+              autoCapitalize="words"
+              spellCheck={false}
+              autoFocus
+              editable
+              style={styles.nameTextInput}
+              onFocus={() => {
+                vibrarBoton(10);
+                setTecladoVisible(true);
+              }}
+              onSubmitEditing={() => {
+                Keyboard.dismiss();
+                if (nombreLimpio.length > 0) {
+                  vibrarBoton(15);
+                  onCrear(nombreLimpio, grupo);
+                }
+              }}
+              accessibilityRole="text"
+              accessibilityLabel="Nombre de la lista"
             />
           </View>
-        </Pressable>
+          {nombre.length > 0 ? (
+            <Pressable
+              onPress={() => {
+                setNombre('');
+                textInputRef.current?.focus();
+              }}
+              hitSlop={8}
+              style={({ pressed }) => [pressed && { opacity: 0.6 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Limpiar nombre"
+            >
+              <Ionicons name="close-circle" size={18} color={noir.muted} />
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => {
+                vibrarBoton(10);
+                setTecladoVisible(true);
+                textInputRef.current?.focus();
+              }}
+              hitSlop={8}
+              style={({ pressed }) => [pressed && { opacity: 0.6 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Activar entrada de texto"
+            >
+              <Ionicons
+                name={tecladoVisible ? 'chevron-down' : 'keypad-outline'}
+                size={16}
+                color={tecladoVisible ? noir.mint : noir.muted}
+              />
+            </Pressable>
+          )}
+        </View>
 
         {!tecladoVisible ? (
           <ScrollView
@@ -263,18 +303,6 @@ function CrearListaContenido({
           </View>
         ) : null}
 
-        {tecladoVisible ? (
-          <TecladoTextoInteligente
-            valor={nombre}
-            titulo="NOMBRE DE LA LISTA"
-            placeholder="Ej. Empuje pesado"
-            maxLength={42}
-            textoListo="Listo"
-            onCambiar={setNombre}
-            onCerrar={() => setTecladoVisible(false)}
-            style={styles.keyboard}
-          />
-        ) : null}
       </View>
     </View>
   );
@@ -393,6 +421,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: fuentes.bold,
     marginTop: 1,
+  },
+  nameTextInput: {
+    color: noir.text,
+    fontSize: 13,
+    fontFamily: fuentes.bold,
+    textAlignVertical: 'center',
+    paddingVertical: 0,
   },
   namePlaceholder: {
     color: noir.muted2,
@@ -521,9 +556,5 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 8.5,
     fontFamily: fuentes.medium,
-  },
-  keyboard: {
-    marginTop: 12,
-    marginHorizontal: -16,
   },
 });

@@ -7,7 +7,6 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { fuentes, noir } from '../../constantes/colores';
 import { useLayout } from '../../hooks/useLayout';
 import { vibrarBoton } from '../../utilidades/hapticos';
@@ -114,13 +113,17 @@ function FiltrosBibliotecaContenido({
           style={styles.sheetScroll}
           contentContainerStyle={styles.scrollContent}
         >
+          {/* 1. ORDENAR Y VER — agrupado en una sola sección */}
           <View style={styles.section}>
             <View style={styles.sectionHeading}>
-              <Text style={styles.sectionTitle}>ORDENAR POR</Text>
-              <Text style={styles.sectionHint}>La inteligencia aprende de tus favoritos</Text>
+              <Text style={styles.sectionTitle}>ORDENAR Y VER</Text>
+              <Text style={styles.sectionHint}>
+                La inteligencia aprende de tus favoritos.
+              </Text>
             </View>
 
-            <View style={styles.ordenGrid}>
+            {/* Orden: chips horizontales compactos */}
+            <View style={styles.ordenWrap}>
               {ORDENES_BIBLIOTECA.map((opcion) => {
                 const activo = borrador.orden === opcion.id;
                 return (
@@ -131,9 +134,9 @@ function FiltrosBibliotecaContenido({
                       setBorrador((prev) => ({ ...prev, orden: opcion.id }));
                     }}
                     style={({ pressed }) => [
-                      styles.ordenCard,
-                      activo && styles.ordenCardActiva,
-                      pressed && { opacity: 0.82 },
+                      styles.ordenChip,
+                      activo && styles.ordenChipActiva,
+                      pressed && { opacity: 0.85 },
                     ]}
                     accessibilityRole="button"
                     accessibilityState={activo ? { selected: true } : {}}
@@ -141,71 +144,63 @@ function FiltrosBibliotecaContenido({
                   >
                     <Ionicons
                       name={opcion.icono as any}
-                      size={14}
+                      size={13}
                       color={activo ? noir.info : noir.muted}
                     />
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text
-                        style={[styles.ordenNombre, activo && styles.ordenNombreActivo]}
-                        numberOfLines={1}
-                      >
-                        {opcion.nombre}
-                      </Text>
-                      <Text style={styles.ordenDesc} numberOfLines={1}>
-                        {opcion.descripcion}
-                      </Text>
-                    </View>
+                    <Text
+                      style={[
+                        styles.ordenChipText,
+                        activo && styles.ordenChipTextActiva,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {opcion.nombre}
+                    </Text>
                   </Pressable>
                 );
               })}
             </View>
+
+            {/* Solo mis favoritos: toggle integrado */}
+            <Pressable
+              onPress={() => {
+                vibrarBoton(10);
+                setBorrador((prev) => ({
+                  ...prev,
+                  soloFavoritos: !prev.soloFavoritos,
+                }));
+              }}
+              style={({ pressed }) => [
+                styles.favoritosRow,
+                borrador.soloFavoritos && styles.favoritosRowActiva,
+                pressed && { opacity: 0.85 },
+              ]}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: borrador.soloFavoritos }}
+              accessibilityLabel="Mostrar solo favoritos"
+            >
+              <View style={styles.favoritosIcon}>
+                <Ionicons
+                  name={borrador.soloFavoritos ? 'heart' : 'heart-outline'}
+                  size={16}
+                  color={borrador.soloFavoritos ? '#FF6B8A' : noir.muted}
+                />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.favoritosTitle}>Solo mis favoritos</Text>
+                <Text style={styles.favoritosSub}>
+                  Reduce el catálogo a los ejercicios que ya guardaste.
+                </Text>
+              </View>
+              <View style={styles.switchWrap}>
+                <View style={[styles.switchTrack, borrador.soloFavoritos && styles.switchTrackActiva]}>
+                  <View style={[styles.switchKnob, borrador.soloFavoritos && styles.switchKnobActivo]} />
+                </View>
+              </View>
+            </Pressable>
           </View>
 
-          <Pressable
-            onPress={() => {
-              vibrarBoton(10);
-              setBorrador((prev) => ({
-                ...prev,
-                soloFavoritos: !prev.soloFavoritos,
-              }));
-            }}
-            style={({ pressed }) => [
-              styles.favoritosRow,
-              borrador.soloFavoritos && styles.favoritosRowActiva,
-              pressed && { opacity: 0.85 },
-            ]}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: borrador.soloFavoritos }}
-            accessibilityLabel="Mostrar solo favoritos"
-          >
-            <View style={styles.favoritosIcon}>
-              <Ionicons
-                name={borrador.soloFavoritos ? 'heart' : 'heart-outline'}
-                size={16}
-                color={borrador.soloFavoritos ? '#FF6B8A' : noir.muted}
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.favoritosTitle}>Solo mis favoritos</Text>
-              <Text style={styles.favoritosSub}>
-                Reduce el catálogo a los ejercicios que ya guardaste.
-              </Text>
-            </View>
-            <View
-              style={[
-                styles.switchTrack,
-                borrador.soloFavoritos && styles.switchTrackActiva,
-              ]}
-            >
-              <View
-                style={[
-                  styles.switchKnob,
-                  borrador.soloFavoritos && styles.switchKnobActivo,
-                ]}
-              />
-            </View>
-          </Pressable>
-
+          {/* 2. GRUPO MUSCULAR — chips sin borde, menos ruido */}
           <View style={styles.section}>
             <View style={styles.sectionHeading}>
               <Text style={styles.sectionTitle}>GRUPO MUSCULAR</Text>
@@ -228,22 +223,10 @@ function FiltrosBibliotecaContenido({
                   pressed && { opacity: 0.8 },
                 ]}
                 accessibilityRole="button"
-                accessibilityState={
-                  borrador.grupos.length === 0 ? { selected: true } : {}
-                }
+                accessibilityState={borrador.grupos.length === 0 ? { selected: true } : {}}
               >
-                <View
-                  style={[
-                    styles.chipDot,
-                    { backgroundColor: noir.info },
-                  ]}
-                />
-                <Text
-                  style={[
-                    styles.chipText,
-                    borrador.grupos.length === 0 && styles.chipTextActivo,
-                  ]}
-                >
+                <View style={[styles.chipDot, { backgroundColor: noir.info }]} />
+                <Text style={[styles.chipText, borrador.grupos.length === 0 && styles.chipTextActivo]}>
                   Todos
                 </Text>
               </Pressable>
@@ -265,8 +248,7 @@ function FiltrosBibliotecaContenido({
                       style={({ pressed }) => [
                         styles.chip,
                         activo && {
-                          backgroundColor: `${color}18`,
-                          borderColor: `${color}66`,
+                          backgroundColor: `${color}12`,
                         },
                         pressed && { opacity: 0.8 },
                       ]}
@@ -294,6 +276,7 @@ function FiltrosBibliotecaContenido({
             </View>
           </View>
 
+          {/* 3. EQUIPAMIENTO — chips sin borde, menos ruido */}
           <View style={styles.section}>
             <View style={styles.sectionHeading}>
               <Text style={styles.sectionTitle}>EQUIPAMIENTO</Text>
@@ -316,16 +299,9 @@ function FiltrosBibliotecaContenido({
                   pressed && { opacity: 0.8 },
                 ]}
                 accessibilityRole="button"
-                accessibilityState={
-                  borrador.equipos.length === 0 ? { selected: true } : {}
-                }
+                accessibilityState={borrador.equipos.length === 0 ? { selected: true } : {}}
               >
-                <Text
-                  style={[
-                    styles.chipText,
-                    borrador.equipos.length === 0 && styles.chipTextActivo,
-                  ]}
-                >
+                <Text style={[styles.chipText, borrador.equipos.length === 0 && styles.chipTextActivo]}>
                   Todo el equipo
                 </Text>
               </Pressable>
@@ -352,10 +328,7 @@ function FiltrosBibliotecaContenido({
                       accessibilityState={activo ? { selected: true } : {}}
                     >
                       <Text
-                        style={[
-                          styles.chipText,
-                          activo && styles.chipTextActivo,
-                        ]}
+                        style={[styles.chipText, activo && styles.chipTextActivo]}
                       >
                         {equipo.nombre}
                       </Text>
@@ -371,6 +344,7 @@ function FiltrosBibliotecaContenido({
             </View>
           </View>
 
+          {/* Nota inteligente compacta */}
           <View style={styles.smartNote}>
             <Ionicons name="sparkles-outline" size={13} color={noir.champagne} />
             <Text style={styles.smartNoteText}>
@@ -386,10 +360,7 @@ function FiltrosBibliotecaContenido({
               vibrarBoton(10);
               setBorrador({ ...FILTROS_BIBLIOTECA_INICIALES });
             }}
-            style={({ pressed }) => [
-              styles.resetBtn,
-              pressed && { opacity: 0.75 },
-            ]}
+            style={({ pressed }) => [styles.resetBtn, pressed && { opacity: 0.75 }]}
             accessibilityRole="button"
           >
             <Ionicons name="refresh" size={14} color={noir.muted} />
@@ -407,12 +378,6 @@ function FiltrosBibliotecaContenido({
             ]}
             accessibilityRole="button"
           >
-            <LinearGradient
-              colors={['#E23A55', '#9E1C30']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={[StyleSheet.absoluteFill, { borderRadius: 13 }]}
-            />
             <Ionicons name="checkmark-circle" size={16} color="#FFFFFF" />
             <Text style={styles.applyText}>
               Aplicar{activos > 0 ? ` · ${activos}` : ''}
@@ -505,19 +470,20 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingTop: 12,
     paddingBottom: 12,
-    gap: 16,
+    gap: 14,
   },
   sheetScroll: {
     flexShrink: 1,
   },
   section: {
-    gap: 8,
+    gap: 10,
   },
   sectionHeading: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+    marginBottom: 2,
   },
   sectionTitle: {
     color: noir.muted2,
@@ -530,41 +496,35 @@ const styles = StyleSheet.create({
     fontSize: 8.5,
     fontFamily: fuentes.regular,
   },
-  ordenGrid: {
+  ordenWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
+    marginBottom: 6,
   },
-  ordenCard: {
-    flexBasis: '48%',
-    flexGrow: 1,
+  ordenChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 9,
-    paddingVertical: 8,
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
     borderRadius: 10,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.07)',
+    minWidth: 110,
   },
-  ordenCardActiva: {
+  ordenChipActiva: {
     backgroundColor: 'rgba(92, 200, 255, 0.08)',
     borderColor: 'rgba(92, 200, 255, 0.32)',
   },
-  ordenNombre: {
+  ordenChipText: {
     color: noir.platinum,
     fontSize: 10.5,
     fontFamily: fuentes.bold,
   },
-  ordenNombreActivo: {
+  ordenChipTextActiva: {
     color: '#CDEEFF',
-  },
-  ordenDesc: {
-    color: noir.muted2,
-    fontSize: 7.5,
-    fontFamily: fuentes.regular,
-    marginTop: 1,
   },
   favoritosRow: {
     flexDirection: 'row',
@@ -575,6 +535,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.07)',
+    marginBottom: 6,
   },
   favoritosRowActiva: {
     backgroundColor: 'rgba(255, 107, 138, 0.075)',
@@ -598,6 +559,13 @@ const styles = StyleSheet.create({
     fontSize: 8.5,
     fontFamily: fuentes.regular,
     marginTop: 1,
+  },
+  switchWrap: {
+    width: 36,
+    height: 20,
+    borderRadius: 10,
+    padding: 2,
+    justifyContent: 'center',
   },
   switchTrack: {
     width: 36,
@@ -626,15 +594,15 @@ const styles = StyleSheet.create({
   chipsWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 5,
+    gap: 6,
   },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 9,
+    gap: 6,
+    paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 16,
+    borderRadius: 14,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.07)',
@@ -650,7 +618,7 @@ const styles = StyleSheet.create({
   },
   chipText: {
     color: noir.muted,
-    fontSize: 9.5,
+    fontSize: 10,
     fontFamily: fuentes.medium,
   },
   chipTextActivo: {
@@ -667,17 +635,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 7,
-    padding: 9,
+    padding: 10,
     borderRadius: 10,
     backgroundColor: 'rgba(255, 209, 102, 0.045)',
     borderWidth: 1,
     borderColor: 'rgba(255, 209, 102, 0.13)',
+    marginTop: 2,
   },
   smartNoteText: {
     flex: 1,
     color: '#C8B98C',
-    fontSize: 8.5,
-    lineHeight: 12.5,
+    fontSize: 9,
+    lineHeight: 13,
     fontFamily: fuentes.regular,
   },
   footer: {

@@ -607,6 +607,17 @@ export default function RutinasScreen() {
   // Soporte de botón retroceso de hardware (Android)
   useEffect(() => {
     const onBackPress = () => {
+      // Con un modal abierto, el retroceso debe resolverlo el propio modal.
+      // Si el evento también llega aquí, no cambiamos el nivel de la pantalla
+      // que hay debajo (evita saltar a "Planes & Rutinas" al cerrar un modal).
+      if (
+        modalRutinaVisible ||
+        modalPlanVisible ||
+        modalEliminarPlanVisible ||
+        modalAplicarVisible
+      ) {
+        return true;
+      }
       if (planSeleccionado || viendoSinPlan) {
         volverATodosLosPlanes();
         return true;
@@ -616,7 +627,15 @@ export default function RutinasScreen() {
 
     const sub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => sub.remove();
-  }, [planSeleccionado, viendoSinPlan, volverATodosLosPlanes]);
+  }, [
+    modalAplicarVisible,
+    modalEliminarPlanVisible,
+    modalPlanVisible,
+    modalRutinaVisible,
+    planSeleccionado,
+    viendoSinPlan,
+    volverATodosLosPlanes,
+  ]);
 
   useEffect(() => {
     const unsub = subscribirCambioDatos(() => {

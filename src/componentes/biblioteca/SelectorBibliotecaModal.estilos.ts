@@ -197,6 +197,14 @@ export const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: fuentes.medium,
   },
+  searchTextInput: {
+    flex: 1,
+    color: noir.text,
+    fontSize: 12,
+    fontFamily: fuentes.medium,
+    textAlignVertical: 'center',
+    paddingVertical: 0,
+  },
   searchPlaceholder: {
     color: noir.muted2,
     fontFamily: fuentes.regular,

@@ -239,6 +239,25 @@ export default function GestionarRutinaModal({
   const [modalBibliotecaVisible, setModalBibliotecaVisible] = useState(false);
   const [indiceEjercicioParaBiblioteca, setIndiceEjercicioParaBiblioteca] = useState<number | null>(null);
   const selectorAtrasRef = useRef<(() => void) | null>(null);
+  // Evita que el segundo toque de un doble toque (o un toque residual al
+  // desaparecer el selector) alcance la X, el botón de guardar o el gesto Atrás
+  // del editor y lo cierre de golpe.
+  const selectorCierreRecienteRef = useRef(false);
+  const selectorCierreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const SELECTOR_CLOSE_GUARD_MS = 500;
+  const selectorRecienCerrado = () => selectorCierreRecienteRef.current;
+
+  const cerrarSelectorBiblioteca = () => {
+    selectorCierreRecienteRef.current = true;
+    if (selectorCierreTimerRef.current) {
+      clearTimeout(selectorCierreTimerRef.current);
+    }
+    selectorCierreTimerRef.current = setTimeout(() => {
+      selectorCierreRecienteRef.current = false;
+      selectorCierreTimerRef.current = null;
+    }, SELECTOR_CLOSE_GUARD_MS);
+    setModalBibliotecaVisible(false);
+  };
 
   const abrirBibliotecaParaEjercicio = (idx: number) => {
     setIndiceEjercicioParaBiblioteca(idx);
@@ -439,7 +458,7 @@ export default function GestionarRutinaModal({
   };
 
   const guardar = () => {
-    if (guardando) return;
+    if (guardando || selectorRecienCerrado()) return;
     setGuardando(true);
     void seguro(async () => {
       if (!nombreRutina.trim()) throw new Error('Ingresa un nombre para la rutina.');
@@ -536,7 +555,7 @@ export default function GestionarRutinaModal({
   };
 
   const borrarRutinaCompleta = () => {
-    if (!rutinaParaEditar) return;
+    if (!rutinaParaEditar || selectorRecienCerrado()) return;
     confirmarAccion(
       'Eliminar Rutina',
       `¿Deseas eliminar la rutina "${rutinaParaEditar.nombre}"?`,
@@ -597,11 +616,12 @@ export default function GestionarRutinaModal({
       transparent
       statusBarTranslucent
       onRequestClose={() => {
+        if (selectorRecienCerrado()) return;
         if (modalBibliotecaVisible) {
           if (selectorAtrasRef.current) {
             selectorAtrasRef.current();
           } else {
-            setModalBibliotecaVisible(false);
+            cerrarSelectorBiblioteca();
           }
           return;
         }
@@ -680,7 +700,10 @@ export default function GestionarRutinaModal({
                 ) : null}
 
                 <Pressable
-                  onPress={onClose}
+                  onPress={() => {
+                    if (selectorRecienCerrado()) return;
+                    onClose();
+                  }}
                   style={({ pressed }) => [
                     styles.headerIconButton,
                     pressed && styles.pressedSoft,
@@ -1590,7 +1613,7 @@ export default function GestionarRutinaModal({
         visible={modalBibliotecaVisible}
         incrustado
         atrasRef={selectorAtrasRef}
-        onClose={() => setModalBibliotecaVisible(false)}
+        onClose={cerrarSelectorBiblioteca}
         onSeleccionar={handleSeleccionEjercicioBiblioteca}
       />
     </Modal>

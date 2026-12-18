@@ -1,14 +1,16 @@
 import { styles } from './SelectorBibliotecaModal.estilos';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -42,9 +44,6 @@ import {
   guardarEstadoFavoritosBiblioteca,
   registrarEjercicioReciente,
 } from '../../servicios/favoritosBiblioteca';
-import TecladoTextoInteligente, {
-  SugerenciaTeclado,
-} from './TecladoTextoInteligente';
 import FiltrosBibliotecaSheet, {
   FILTROS_BIBLIOTECA_INICIALES,
   FiltrosBibliotecaState,
@@ -128,6 +127,8 @@ function SelectorBibliotecaContenido({
 }: Props) {
   const { isTablet, contentMaxWidth, barBottomPadding } = useLayout();
 
+  const textInputRef = useRef<TextInput>(null);
+
   const [catalogo, setCatalogo] = useState<EjercicioBiblioteca[]>([]);
   const [cargando, setCargando] = useState(true);
   const [vista, setVista] = useState<VistaBiblioteca>('explorar');
@@ -140,7 +141,6 @@ function SelectorBibliotecaContenido({
         : [],
   });
   const [tecladoVisible, setTecladoVisible] = useState(false);
-  const [altoTeclado, setAltoTeclado] = useState(380);
   const [filtrosVisible, setFiltrosVisible] = useState(false);
   const [ejercicioTutorial, setEjercicioTutorial] =
     useState<EjercicioBiblioteca | null>(null);
@@ -353,74 +353,12 @@ function SelectorBibliotecaContenido({
             ? 'Buscar en esta lista…'
             : 'Buscar ejercicio, músculo o equipo…';
 
-  const tituloTeclado =
-    vista === 'listas' && !listaAbierta
-      ? 'BUSCAR EN MIS LISTAS'
-      : vista === 'favoritos'
-        ? 'BUSCAR EN FAVORITOS'
-        : vista === 'listas' && listaAbierta
-          ? 'BUSCAR EN ESTA LISTA'
-          : 'BUSCAR EN EL CATÁLOGO';
 
-  const resumenTeclado =
-    vista === 'listas' && !listaAbierta
-      ? `${listasFiltradas.length} ${
-          listasFiltradas.length === 1 ? 'lista' : 'listas'
-        }`
-      : `${ejerciciosFiltrados.length} ${
-          ejerciciosFiltrados.length === 1 ? 'resultado' : 'resultados'
-        }`;
 
-  const sugerenciasTeclado = useMemo<SugerenciaTeclado[]>(() => {
-    if (vista === 'listas' && !listaAbierta) {
-      return listasFiltradas.slice(0, 4).map((lista) => ({
-        etiqueta: lista.nombre,
-        valor: lista.nombre,
-      }));
-    }
-
-    if (busqueda.trim().length >= 2) {
-      const nombres = Array.from(
-        new Set(ejerciciosFiltrados.slice(0, 8).map((item) => item.name))
-      ).slice(0, 4);
-      return nombres.map((nombre) => ({ etiqueta: nombre, valor: nombre }));
-    }
-
-    const idsBase = new Set(baseEjercicios.map((item) => item.id));
-    const recientesEnVista = recientes
-      .map((id) => mapaCatalogo.get(id))
-      .filter(
-        (item): item is EjercicioBiblioteca =>
-          Boolean(item) && idsBase.has(item!.id)
-      );
-
-    const fuente = recientesEnVista.length > 0 ? recientesEnVista : baseEjercicios;
-    const nombres = Array.from(new Set(fuente.map((item) => item.name))).slice(0, 3);
-
-    if (nombres.length > 0) {
-      return nombres.map((nombre) => ({ etiqueta: nombre, valor: nombre }));
-    }
-
-    if (vista === 'explorar') {
-      return ['Press banca', 'Sentadilla', 'Polea', 'Glúteo'].map((nombre) => ({
-        etiqueta: nombre,
-        valor: nombre,
-      }));
-    }
-
-    return [];
-  }, [
-    vista,
-    listaAbierta,
-    listasFiltradas,
-    busqueda,
-    ejerciciosFiltrados,
-    baseEjercicios,
-    recientes,
-    mapaCatalogo,
-  ]);
-
-  const cerrarTeclado = useCallback(() => setTecladoVisible(false), []);
+  const cerrarTeclado = useCallback(() => {
+    setTecladoVisible(false);
+    Keyboard.dismiss();
+  }, []);
 
   const cerrarCrearLista = useCallback(() => {
     setCrearListaVisible(false);
@@ -492,9 +430,19 @@ function SelectorBibliotecaContenido({
     setEjercicioTutorial(item);
   }, []);
 
-  const alternarFavoritoEjercicio = useCallback((ejercicioId: string) => {
-    setFavoritos((prev) => alternarFavorito(prev, ejercicioId));
-  }, []);
+  const alternarFavoritoEjercicio = useCallback(
+    (ejercicioId: string) => {
+      setFavoritos((prev) => alternarFavorito(prev, ejercicioId));
+      if (favoritosCargados) {
+        guardarEstadoFavoritosBiblioteca({
+          favoritos: alternarFavorito(favoritos, ejercicioId),
+          listas,
+          recientes,
+        }).catch(() => {});
+      }
+    },
+    [favoritos, listas, recientes, favoritosCargados]
+  );
 
   const cambiarVista = useCallback((nuevaVista: VistaBiblioteca) => {
     vibrarBoton(10);
@@ -508,6 +456,7 @@ function SelectorBibliotecaContenido({
     setTecladoVisible(false);
     setFiltrosVisible(false);
     setEjercicioParaLista(null);
+    textInputRef.current?.blur();
   }, [vista]);
 
   const alternarGrupo = useCallback((grupoId: string) => {
@@ -528,12 +477,27 @@ function SelectorBibliotecaContenido({
     setFiltros({ ...FILTROS_BIBLIOTECA_INICIALES });
   }, []);
 
-  const toggleEnLista = useCallback((ejercicioId: string, listaId: string) => {
-    vibrarBoton(12);
-    setListas((prev) =>
-      alternarEjercicioEnLista(prev, listaId, ejercicioId)
-    );
-  }, []);
+  const toggleEnLista = useCallback(
+    (ejercicioId: string, listaId: string) => {
+      vibrarBoton(12);
+      setListas((prev) => {
+        const siguiente = alternarEjercicioEnLista(
+          prev,
+          listaId,
+          ejercicioId
+        );
+        if (favoritosCargados) {
+          guardarEstadoFavoritosBiblioteca({
+            favoritos,
+            listas: siguiente,
+            recientes,
+          }).catch(() => {});
+        }
+        return siguiente;
+      });
+    },
+    [favoritos, recientes, favoritosCargados]
+  );
 
   const abrirLista = useCallback((lista: ListaFavoritosBiblioteca) => {
     vibrarBoton(10);
@@ -630,7 +594,17 @@ function SelectorBibliotecaContenido({
         'Eliminar lista',
         `Se eliminará «${lista.nombre}» y sus ${lista.ejercicioIds.length} ejercicios guardados. Esta acción no se puede deshacer.`,
         () => {
-          setListas((prev) => eliminarListaFavoritos(prev, lista.id));
+          setListas((prev) => {
+            const siguiente = eliminarListaFavoritos(prev, lista.id);
+            if (favoritosCargados) {
+              guardarEstadoFavoritosBiblioteca({
+                favoritos,
+                listas: siguiente,
+                recientes,
+              }).catch(() => {});
+            }
+            return siguiente;
+          });
           setListaAbiertaId(null);
           setModoAgregarLista(false);
           setBusqueda('');
@@ -638,7 +612,7 @@ function SelectorBibliotecaContenido({
         'Eliminar'
       );
     },
-    []
+    [favoritos, recientes, favoritosCargados]
   );
 
   const verSimilares = useCallback(() => {
@@ -971,7 +945,7 @@ function SelectorBibliotecaContenido({
             </View>
           ) : null}
 
-          {/* Buscador con teclado propio */}
+          {/* Buscador con teclado nativo de iOS */}
           <View style={styles.searchWrap}>
             <View
               style={[
@@ -981,32 +955,36 @@ function SelectorBibliotecaContenido({
             >
               <Ionicons name="search" size={17} color={noir.muted} />
 
-              <Pressable
-                onPress={() => {
+              <TextInput
+                ref={textInputRef}
+                value={busqueda}
+                onChangeText={setBusqueda}
+                placeholder={placeholderBusqueda}
+                placeholderTextColor={noir.muted2}
+                returnKeyType="search"
+                autoCapitalize="none"
+                spellCheck={false}
+                autoFocus={false}
+                editable
+                style={styles.searchTextInput}
+                onFocus={() => {
                   vibrarBoton(8);
                   setFiltrosVisible(false);
                   setTecladoVisible(true);
                 }}
-                style={styles.searchField}
-                accessibilityRole="button"
+                onSubmitEditing={() => {
+                  Keyboard.dismiss();
+                }}
+                accessibilityRole="search"
                 accessibilityLabel={placeholderBusqueda}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.searchText,
-                    !busqueda && styles.searchPlaceholder,
-                  ]}
-                >
-                  {busqueda || placeholderBusqueda}
-                </Text>
-              </Pressable>
+              />
 
               {busqueda.length > 0 ? (
                 <Pressable
                   onPress={() => {
                     vibrarBoton(8);
                     setBusqueda('');
+                    textInputRef.current?.focus();
                   }}
                   hitSlop={8}
                   style={({ pressed }) => [pressed && { opacity: 0.6 }]}
@@ -1020,11 +998,12 @@ function SelectorBibliotecaContenido({
                   onPress={() => {
                     vibrarBoton(8);
                     setTecladoVisible(true);
+                    textInputRef.current?.focus();
                   }}
                   hitSlop={8}
                   style={({ pressed }) => [pressed && { opacity: 0.6 }]}
                   accessibilityRole="button"
-                  accessibilityLabel="Abrir teclado"
+                  accessibilityLabel="Activar búsqueda"
                 >
                   <Ionicons
                     name="keypad-outline"
@@ -1512,12 +1491,7 @@ function SelectorBibliotecaContenido({
                   data={ejerciciosFiltrados}
                   keyExtractor={(item) => item.id}
                   style={styles.listaLista}
-                  contentContainerStyle={[
-                    styles.listaEjercicios,
-                    tecladoVisible && {
-                      paddingBottom: altoTeclado + 16,
-                    },
-                  ]}
+                  contentContainerStyle={styles.listaEjercicios}
                   keyboardShouldPersistTaps="handled"
                   initialNumToRender={12}
                   maxToRenderPerBatch={16}
@@ -1584,25 +1558,6 @@ function SelectorBibliotecaContenido({
               )}
             </>
           )}
-
-          {/* Teclado personalizado de búsqueda */}
-          {tecladoVisible ? (
-            <View style={styles.keyboardOverlay}>
-              <TecladoTextoInteligente
-                valor={busqueda}
-                titulo={tituloTeclado}
-                placeholder={placeholderBusqueda}
-                sugerencias={sugerenciasTeclado}
-                resumen={resumenTeclado}
-                maxLength={64}
-                textoListo="Listo"
-                onCambiar={setBusqueda}
-                onCerrar={cerrarTeclado}
-                onSubmit={cerrarTeclado}
-                onHeightChange={setAltoTeclado}
-              />
-            </View>
-          ) : null}
 
           {/* Filtros avanzados */}
           <FiltrosBibliotecaSheet
