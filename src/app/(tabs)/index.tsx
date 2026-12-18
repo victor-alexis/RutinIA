@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, Text, View, StyleSheet } from 'react-native';
+import { Platform, ScrollView, Text, View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import Head from 'expo-router/head';
@@ -73,7 +73,7 @@ const TONOS_SALUDO: Record<TonoSaludo, { punto: string; texto: string }> = {
 
 function ContenedorInicio({ desplazable, children }: { desplazable: boolean; children: React.ReactNode }) {
   return desplazable ? (
-    <ScrollView style={styles.contenedor} contentContainerStyle={styles.contenidoDesplazable} showsVerticalScrollIndicator={false}>
+    <ScrollView style={styles.contenedor} contentContainerStyle={styles.contenidoDesplazable} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
       {children}
     </ScrollView>
   ) : <View style={styles.contenedor}>{children}</View>;
@@ -85,11 +85,12 @@ export default function Semana() {
     contentMaxWidth,
     isLandscape,
     isCompact,
+    width,
     height,
     tabBarHeight,
   } = useLayout();
-  const inicioDesplazable = isLandscape || height < 740;
-  // El contenido y botón dock quedan exactamente a 12 px sobre la barra de pestañas
+  const administrarFijo = Platform.OS !== 'web' || width < 768;
+  const inicioDesplazable = administrarFijo || isLandscape || height < 740;
   const tabBottomPadding = tabBarHeight + 12;
   const isFocused = useIsFocused();
   const [ref, setRef] = useState(new Date());
@@ -399,7 +400,7 @@ export default function Semana() {
             maxWidth: contentMaxWidth,
             alignSelf: 'center',
             paddingHorizontal: gutter,
-            paddingBottom: tabBottomPadding,
+            paddingBottom: administrarFijo ? 8 : tabBottomPadding,
           }}
         >
           {/* CABECERA EDITORIAL COMPARTIDA: MARCA + AVATAR */}
@@ -499,8 +500,7 @@ export default function Semana() {
             }}
           />
 
-          {/* BOTÓN PRINCIPAL LIQUID METAL ENTRE MAINDAYCARD Y BOTTOMTABBAR */}
-          <View style={styles.myDiaWrap}>
+          {!administrarFijo && <View style={styles.myDiaWrap}>
             <BotonMetalLiquido
               titulo="+ Administrar / Gestionar Día"
               onPress={() => setModalVisible(true)}
@@ -514,9 +514,26 @@ export default function Semana() {
               tamano="lg"
               style={{ alignSelf: 'stretch' }}
             />
-          </View>
+          </View>}
         </View>
         </ContenedorInicio>
+
+        {administrarFijo && (
+          <View style={[
+            styles.pieAdministrar,
+            { maxWidth: contentMaxWidth, paddingHorizontal: gutter, paddingBottom: tabBarHeight + 6 },
+          ]}>
+            <BotonMetalLiquido
+              titulo="+ Administrar / Gestionar Día"
+              onPress={() => setModalVisible(true)}
+              activo={isFocused && !modalVisible && !modalEjecutarVisible}
+              height={50}
+              borderWidth={4}
+              tamano="lg"
+              style={{ alignSelf: 'stretch' }}
+            />
+          </View>
+        )}
 
         {/* Modal Detalle del Día (Pantalla Completa) */}
         <DiaDetalleModal
@@ -627,6 +644,12 @@ const styles = StyleSheet.create({
   myDiaWrap: {
     width: '100%',
     paddingTop: 8,
+    flexShrink: 0,
+  },
+  pieAdministrar: {
+    width: '100%',
+    alignSelf: 'center',
+    paddingTop: 6,
     flexShrink: 0,
   },
 });

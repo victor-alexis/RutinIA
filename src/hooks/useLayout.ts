@@ -139,7 +139,15 @@ export function useLayout(): Layout {
   const safeBottom = resolvedBottomInset;
 
   const tabBarContentHeight = isLandscape ? 44 : 52;
-  const tabBarBottomOffset = Math.max(safeBottom, isLandscape ? 4 : 8);
+  // En iOS el indicador de inicio ocupa la parte inferior del área segura.
+  // Acercamos las etiquetas al borde conservando separación del indicador.
+  const tabBarBottomOffset = Platform.OS === 'ios'
+    ? Math.max(0, safeBottom - (isLandscape ? 4 : 14))
+    : Platform.OS === 'android'
+      ? Math.max(0, safeBottom - 6)
+      : width < 768
+        ? Math.max(2, safeBottom - 14)
+        : Math.max(safeBottom, isLandscape ? 4 : 8);
   const barBottomPadding = isLandscape ? 4 : Math.max(8, Math.round(resolvedBottomInset * 0.3));
   const tabBarHeight = tabBarContentHeight + tabBarBottomOffset;
 
