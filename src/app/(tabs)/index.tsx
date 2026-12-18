@@ -3,9 +3,8 @@ import { Text, View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import Head from 'expo-router/head';
-import { format, isSameDay, parseISO } from 'date-fns';
-import { es } from 'date-fns/locale';
-import { fuentes, noir } from '../../constantes/colores';
+import { parseISO, subDays } from 'date-fns';
+import { fuentes, fuentesEditorial, noir } from '../../constantes/colores';
 import DiaDetalleModal from '../../componentes/semana/DiaDetalleModal';
 import EjecutarEntrenamientoModal from '../../componentes/entrenamiento/EjecutarEntrenamientoModal';
 import FondoPantalla from '../../componentes/comunes/FondoPantalla';
@@ -13,11 +12,26 @@ import TarjetaDiaPrincipal from '../../componentes/semana/TarjetaDiaPrincipal';
 import EncabezadoEditorial from '../../componentes/comunes/EncabezadoEditorial';
 import CarruselSemana3D from '../../componentes/semana/CarruselSemana3D';
 import { BotonMetalLiquido } from '../../componentes/efectos/BotonMetalLiquido';
-import { registrosDeRango } from '../../servicios/registros';
+import {
+  registrosDeRango,
+  resumenEntrenamientosDeRango,
+} from '../../servicios/registros';
+import {
+  obtenerCuentaActiva,
+  subscribirCambioCuenta,
+} from '../../servicios/cuentas';
 import { aISO, diasDeSemana } from '../../utilidades/fechas';
 import { ordenarPorOrdenSesion } from '../../utilidades/reordenar';
 import { seguro } from '../../utilidades/errores';
-import { EjercicioRegistro, Registro } from '../../tipos';
+import {
+  construirSaludoDinamico,
+  TonoSaludo,
+} from '../../utilidades/saludo';
+import {
+  EjercicioRegistro,
+  Registro,
+  ResumenEntrenamientoSaludo,
+} from '../../tipos';
 import {
   SesionActivaInfo,
   obtenerSesionActivaInfo,
@@ -26,6 +40,16 @@ import {
 } from '../../utilidades/sesionActiva';
 import { subscribirCambioDatos } from '../../utilidades/sincronizacion';
 import { useLayout } from '../../hooks/useLayout';
+
+const DIAS_HISTORIAL_SALUDO = 120;
+
+const TONOS_SALUDO: Record<TonoSaludo, { punto: string; texto: string }> = {
+  activo: { punto: noir.info, texto: noir.info },
+  exito: { punto: noir.mint, texto: noir.mint },
+  entreno: { punto: noir.champagne, texto: noir.champagne },
+  calma: { punto: noir.lavender, texto: noir.muted },
+  info: { punto: noir.pearl, texto: noir.muted },
+};
 
 export default function Semana() {
   const {
@@ -43,6 +67,12 @@ export default function Semana() {
   const [registros, setRegistros] = useState<Registro[]>([]);
   const [modalVisible, setModalVisible] = useState(false);
 
+  // Saludo editorial dinámico basado en la cuenta y las métricas recientes.
+  const [nombreCuenta, setNombreCuenta] = useState('');
+  const [resumenSaludo, setResumenSaludo] = useState<
+    ResumenEntrenamientoSaludo[] | null
+  >(null);
+  const [ahoraSaludo, setAhoraSaludo] = useState(() => new Date());
 
   // Modal para ejecutar / registrar entrenamiento del día
   const [registroEjecutar, setRegistroEjecutar] = useState<Registro | null>(null);
@@ -53,17 +83,48 @@ export default function Semana() {
   const [modoReanudar, setModoReanudar] = useState(false);
   const [modoResumenModal, setModoResumenModal] = useState(false);
 
-  // Cabecera editorial compartida con la Biblioteca de Notas.
+  // La cabecera editorial compartida con la Biblioteca de Notas.
   const dias = useMemo(() => diasDeSemana(ref), [ref]);
   const inicioSemanaISO = useMemo(() => aISO(dias[0]), [dias]);
   const finSemanaISO = useMemo(() => aISO(dias[6]), [dias]);
 
+  // Nombre de la cuenta activa para el saludo personalizado.
+  useEffect(() => {
+    const cargarNombreCuenta = () => {
+      obtenerCuentaActiva()
+        .then((cuenta) => setNombreCuenta(cuenta.nombre))
+        .catch(() => {
+          // El saludo sigue funcionando sin nombre.
+        });
+    };
+
+    cargarNombreCuenta();
+    return subscribirCambioCuenta(cargarNombreCuenta);
+  }, []);
+
+  // Mantener el saludo sincronizado con la hora del día sin recargar datos.
+  useEffect(() => {
+    const intervalo = setInterval(() => setAhoraSaludo(new Date()), 60_000);
+    return () => clearInterval(intervalo);
+  }, []);
+
+  const cargarResumenSaludo = useCallback(() => {
+    return seguro(async () => {
+      const referencia = new Date();
+      const desde = aISO(subDays(referencia, DIAS_HISTORIAL_SALUDO));
+      const hasta = aISO(referencia);
+      const resumen = await resumenEntrenamientosDeRango(desde, hasta);
+      setResumenSaludo(resumen);
+    });
+  }, []);
+
   const cargar = useCallback(() => {
+    cargarResumenSaludo();
     return seguro(async () => {
       const datos = await registrosDeRango(inicioSemanaISO, finSemanaISO);
       setRegistros(datos);
     });
-  }, [inicioSemanaISO, finSemanaISO]);
+  }, [inicioSemanaISO, finSemanaISO, cargarResumenSaludo]);
 
   // Suscripción reactiva global: actualiza el estado de inmediato (0 ms) cuando
   // inicia, avanza o termina una sesión, o cuando se modifica cualquier rutina o plan
@@ -89,6 +150,7 @@ export default function Semana() {
 
   useFocusEffect(
     useCallback(() => {
+      setAhoraSaludo(new Date());
       cargar();
       seguro(async () => {
         const active = await obtenerSesionActivaInfo();
@@ -175,11 +237,24 @@ export default function Semana() {
       .filter((e) => !e.nombre.startsWith('📌'))
   );
 
-  const esHoy = isSameDay(diaActivo, new Date());
-  const fechaTitulo = useMemo(() => {
-    const texto = format(diaActivo, "EEEE, d 'de' MMMM", { locale: es });
-    return texto.charAt(0).toUpperCase() + texto.slice(1);
-  }, [diaActivo]);
+  const saludo = useMemo(
+    () =>
+      construirSaludoDinamico({
+        nombre: nombreCuenta,
+        registros: resumenSaludo ?? [],
+        sesionActiva: sesionActivaInfo
+          ? {
+              nombreRutina: sesionActivaInfo.nombreRutina,
+              seriesCompletadas: sesionActivaInfo.seriesCompletadas,
+              totalSeries: sesionActivaInfo.totalSeries,
+            }
+          : null,
+        ahora: ahoraSaludo,
+        metricasListas: resumenSaludo !== null,
+      }),
+    [ahoraSaludo, nombreCuenta, resumenSaludo, sesionActivaInfo]
+  );
+  const estiloTono = TONOS_SALUDO[saludo.tono];
 
   const abrirEjecutarRutina = (r: Registro) => {
     setRegistroEjecutar(r);
@@ -232,7 +307,7 @@ export default function Semana() {
             }}
           />
 
-          {/* SALUDO EDITORIAL: HOY + FECHA */}
+          {/* SALUDO EDITORIAL DINÁMICO: HORA + MÉTRICAS */}
           <View
             style={[
               styles.greeting,
@@ -240,22 +315,35 @@ export default function Semana() {
             ]}
           >
             <View style={styles.eyebrowRow}>
-              <View style={styles.eyebrowDot} />
-              <Text style={styles.eyebrowText}>
-                {esHoy ? 'HOY' : 'DÍA SELECCIONADO'}
+              <View
+                style={[
+                  styles.eyebrowDot,
+                  {
+                    backgroundColor: estiloTono.punto,
+                    shadowColor: estiloTono.punto,
+                  },
+                ]}
+              />
+              <Text style={[styles.eyebrowText, { color: estiloTono.texto }]}>
+                {saludo.eyebrow}
               </Text>
             </View>
             <Text
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.74}
               style={[
                 styles.greetingTitle,
                 {
-                  fontSize: isLandscape ? 20 : isCompact ? 21 : 24,
-                  lineHeight: isLandscape ? 23 : 27,
+                  fontSize: isLandscape ? 23 : isCompact ? 26 : 29,
+                  lineHeight: isLandscape ? 26 : isCompact ? 29 : 33,
                 },
               ]}
             >
-              {fechaTitulo}
+              {saludo.titulo}
+            </Text>
+            <Text style={styles.greetingDetail} numberOfLines={2}>
+              {saludo.detalle}
             </Text>
           </View>
 
@@ -393,9 +481,16 @@ const styles = StyleSheet.create({
   },
   greetingTitle: {
     color: noir.text,
-    fontFamily: fuentes.bold,
-    letterSpacing: -0.84,
-    marginTop: 7,
+    fontFamily: fuentesEditorial.display,
+    letterSpacing: -0.3,
+    marginTop: 4,
+  },
+  greetingDetail: {
+    color: noir.muted,
+    fontFamily: fuentes.medium,
+    fontSize: 10.5,
+    lineHeight: 14,
+    marginTop: 1,
   },
   carouselWrap: {
     flexShrink: 0,

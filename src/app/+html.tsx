@@ -36,6 +36,12 @@ export default function Root({ children }: PropsWithChildren) {
           rel="stylesheet"
         />
 
+        {/* Google Fonts - Bodoni Moda (saludo editorial del home) */}
+        <link
+          href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,700&display=swap"
+          rel="stylesheet"
+        />
+
         {/* Ionicons & Base Web Styles */}
         <style dangerouslySetInnerHTML={{ __html: `
           * {

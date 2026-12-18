@@ -49,6 +49,11 @@ export const fuentes = {
   black: 'Outfit_900Black',
 };
 
+/** Tipografía editorial de exhibición (Google Fonts: Bodoni Moda 700). */
+export const fuentesEditorial = {
+  display: 'BodoniModa_700Bold',
+};
+
 export const COLORES_PLANES = [
   tema.fondo.auroraCarmesi, // Carmesí Rutinia
   '#F59E0B', // Ámbar / Dorado

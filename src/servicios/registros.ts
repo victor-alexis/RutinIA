@@ -1,5 +1,5 @@
 import { supabase } from '../biblioteca/supabase';
-import { Registro, Rutina, CargaSerie } from '../tipos';
+import { Registro, Rutina, CargaSerie, ResumenEntrenamientoSaludo } from '../tipos';
 import {
   guardarCacheLocal,
   leerLocal,
@@ -19,6 +19,60 @@ import {
 
 /** Obtiene el usuario_id del usuario autenticado, o null si no hay sesión. */
 const getUsuarioId = obtenerUsuarioIdActual;
+
+const CACHE_RESUMEN_SALUDO = 'resumen_saludo_reciente';
+
+/**
+ * Obtiene una versión mínima de los registros de un rango para calcular el
+ * saludo dinámico del home (racha, sesiones de la semana, rutinas pendientes
+ * de hoy) sin cargar el detalle pesado de ejercicios y planes.
+ */
+export async function resumenEntrenamientosDeRango(
+  desde: string,
+  hasta: string
+): Promise<ResumenEntrenamientoSaludo[]> {
+  try {
+    const usuarioId = await getUsuarioId();
+    const { data, error } = await filtrarPorPropietario(
+      supabase
+        .from('registros_entrenamiento')
+        .select(
+          'fecha, completado, rutina_id, rutina_nombre, rutinas(nombre), ejercicios_registro(completado)'
+        ),
+      usuarioId
+    )
+      .gte('fecha', desde)
+      .lte('fecha', hasta)
+      .order('fecha', { ascending: true });
+
+    if (error) throw error;
+
+    const res = ((data ?? []) as any[]).map((item): ResumenEntrenamientoSaludo => {
+      const ejercicios = Array.isArray(item.ejercicios_registro)
+        ? item.ejercicios_registro
+        : [];
+      const todosEjerciciosCompletados =
+        ejercicios.length > 0 &&
+        ejercicios.every((ejercicio: any) => Boolean(ejercicio?.completado));
+      const nombreRutina = item.rutina_nombre || item.rutinas?.nombre || null;
+
+      return {
+        fecha: item.fecha,
+        completado: Boolean(item.completado) || todosEjerciciosCompletados,
+        tieneRutina: Boolean(item.rutina_id || nombreRutina),
+        nombreRutina,
+      };
+    });
+
+    await guardarCacheLocal(CACHE_RESUMEN_SALUDO, res);
+    return res;
+  } catch {
+    const cache = await obtenerCacheLocal<ResumenEntrenamientoSaludo[]>(
+      CACHE_RESUMEN_SALUDO
+    );
+    return cache || [];
+  }
+}
 
 export async function registrosDeRango(desde: string, hasta: string): Promise<Registro[]> {
   try {

@@ -9,6 +9,7 @@ import {
   Outfit_800ExtraBold,
   Outfit_900Black,
 } from '@expo-google-fonts/outfit';
+import { BodoniModa_700Bold } from '@expo-google-fonts/bodoni-moda';
 import { DMSans_400Regular } from '@expo-google-fonts/dm-sans';
 import { Ionicons } from '@expo/vector-icons';
 import { View, Platform, StatusBar as RNStatusBar } from 'react-native';
@@ -51,6 +52,7 @@ export default function RootLayout() {
     Outfit_700Bold,
     Outfit_800ExtraBold,
     Outfit_900Black,
+    BodoniModa_700Bold,
     DMSans_400Regular,
     ...Ionicons.font,
   });

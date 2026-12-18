@@ -95,4 +95,12 @@ export type Registro = {
   ejercicios_registro: EjercicioRegistro[];
 };
 
+/** Versión ligera de un registro para calcular métricas de saludo en el home. */
+export type ResumenEntrenamientoSaludo = {
+  fecha: string;
+  completado: boolean;
+  tieneRutina: boolean;
+  nombreRutina?: string | null;
+};
+
 
