@@ -3,7 +3,8 @@ import { ScrollView, Text, View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import Head from 'expo-router/head';
-import { parseISO, subDays } from 'date-fns';
+import { format, isSameDay, parseISO, subDays } from 'date-fns';
+import { es } from 'date-fns/locale';
 import { fuentes, fuentesEditorial, noir } from '../../constantes/colores';
 import DiaDetalleModal from '../../componentes/semana/DiaDetalleModal';
 import EjecutarEntrenamientoModal from '../../componentes/entrenamiento/EjecutarEntrenamientoModal';
@@ -96,7 +97,8 @@ export default function Semana() {
   const [registros, setRegistros] = useState<Registro[]>([]);
   const [datosActividad, setDatosActividad] = useState<DatosActividad | null>(null);
   const [vistaActividad, setVistaActividad] = useState<VistaActividad | null>(null);
-  const [registrosHoy, setRegistrosHoy] = useState<Registro[]>([]);
+  const [rangoCargado, setRangoCargado] = useState('');
+  const solicitudSemana = useRef(0);
   const [agregando, setAgregando] = useState(false);
   const agregandoRef = useRef(false);
   const solicitudActividad = useRef(0);
@@ -158,9 +160,13 @@ export default function Semana() {
 
   const cargar = useCallback(() => {
     cargarResumenSaludo();
+    const solicitud = ++solicitudSemana.current;
+    const namespace = obtenerNamespaceDatos();
     return seguro(async () => {
       const datos = await registrosDeRango(inicioSemanaISO, finSemanaISO);
+      if (solicitud !== solicitudSemana.current || namespace !== obtenerNamespaceDatos()) return;
       setRegistros(datos);
+      setRangoCargado(`${namespace}|${inicioSemanaISO}_${finSemanaISO}`);
     });
   }, [inicioSemanaISO, finSemanaISO, cargarResumenSaludo]);
 
@@ -170,17 +176,11 @@ export default function Semana() {
     if (namespaceActividad.current !== namespace) {
       namespaceActividad.current = namespace;
       setDatosActividad(null);
-      setRegistrosHoy([]);
     }
-    const fecha = aISO(new Date());
     return seguro(async () => {
-      const [datos, hoy] = await Promise.all([
-        obtenerDatosActividad(),
-        registrosDeRango(fecha, fecha),
-      ]);
+      const datos = await obtenerDatosActividad();
       if (solicitud !== solicitudActividad.current || namespace !== obtenerNamespaceDatos()) return;
       setDatosActividad(datos);
-      setRegistrosHoy(hoy);
     });
   }, []);
 
@@ -219,13 +219,16 @@ export default function Semana() {
     useCallback(() => {
       setAhoraSaludo(new Date());
       cargar();
-      cargarActividad();
       seguro(async () => {
         const active = await obtenerSesionActivaInfo();
         setSesionActivaInfo(active);
       });
-    }, [cargar, cargarActividad])
+    }, [cargar])
   );
+
+  useFocusEffect(useCallback(() => {
+    cargarActividad();
+  }, [cargarActividad]));
 
   const agregarSugerencia = async (rutina: Rutina) => {
     if (agregandoRef.current) return;
@@ -233,18 +236,13 @@ export default function Semana() {
     setAgregando(true);
     try {
       await seguro(async () => {
-        const hoy = new Date();
-        const fecha = aISO(hoy);
+        const fecha = aISO(diaActivo);
         const actuales = await registrosDeRango(fecha, fecha);
         if (!actuales.some((r) => r.rutina_id === rutina.id)) {
           await agregarRutinaAFechas(rutina, [fecha]);
         }
         await cargarActividad();
-        setDiaActivo(hoy);
-        setRef(hoy);
-        const semanaHoy = diasDeSemana(hoy);
-        const registrosActualizados = await registrosDeRango(aISO(semanaHoy[0]), aISO(semanaHoy[6]));
-        setRegistros(registrosActualizados);
+        await cargar();
       });
     } finally {
       agregandoRef.current = false;
@@ -313,7 +311,9 @@ export default function Semana() {
   };
 
   // Registros del Día Activo
-  const registrosDelDia = registros.filter((r) => r.fecha === aISO(diaActivo));
+  const semanaLista = rangoCargado === `${obtenerNamespaceDatos()}|${inicioSemanaISO}_${finSemanaISO}`;
+  const registrosSemana = semanaLista ? registros : [];
+  const registrosDelDia = registrosSemana.filter((r) => r.fecha === aISO(diaActivo));
   const todosEjercicios: EjercicioRegistro[] = registrosDelDia.flatMap((r) => r.ejercicios_registro || []);
 
   // 1. NOTAS DEL DÍA
@@ -330,9 +330,20 @@ export default function Semana() {
       .filter((e) => !e.nombre.startsWith('📌'))
   );
 
-  const saludo = useMemo(
-    () =>
-      construirSaludoDinamico({
+  const saludo = (() => {
+      if (!isSameDay(diaActivo, ahoraSaludo)) {
+        const cantidad = registrosDelDia.filter((r) => r.rutina_id || r.rutina_nombre || r.rutinas?.nombre).length;
+        const completadas = registrosDelDia.filter((r) => r.completado && (r.rutina_id || r.rutina_nombre || r.rutinas?.nombre)).length;
+        return {
+          eyebrow: format(diaActivo, "EEEE d 'de' MMMM", { locale: es }).toUpperCase(),
+          titulo: diaActivo < ahoraSaludo ? 'Resumen del día' : 'Plan del día',
+          detalle: !semanaLista ? 'Cargando las actividades de esta semana…'
+            : cantidad ? `${cantidad} ${cantidad === 1 ? 'entrenamiento' : 'entrenamientos'} · ${completadas} completados`
+              : 'Sin entrenamientos programados para esta fecha.',
+          tono: 'info' as TonoSaludo,
+        };
+      }
+      return construirSaludoDinamico({
         nombre: nombreCuenta,
         registros: resumenSaludo ?? [],
         sesionActiva: sesionActivaInfo
@@ -344,9 +355,8 @@ export default function Semana() {
           : null,
         ahora: ahoraSaludo,
         metricasListas: resumenSaludo !== null,
-      }),
-    [ahoraSaludo, nombreCuenta, resumenSaludo, sesionActivaInfo]
-  );
+      });
+    })();
   const estiloTono = TONOS_SALUDO[saludo.tono];
   const fuenteSaludo = tamanoSaludo(saludo.titulo, anchoSaludo, isLandscape ? 23 : isCompact ? 26 : 29);
 
@@ -445,7 +455,7 @@ export default function Semana() {
             <CarruselSemana3D
               fechaReferencia={ref}
               diaActivo={diaActivo}
-              registros={registros}
+              registros={registrosSemana}
               onCambiarDia={setDiaActivo}
               onCambiarSemana={setRef}
             />
@@ -454,20 +464,21 @@ export default function Semana() {
           <View style={styles.resumenActividad}>
             <TarjetaActividadResumen
               datos={datosActividad}
-              registrosHoy={registrosHoy}
-              hoy={ahoraSaludo}
+              registrosDia={registrosDelDia}
+              fechaSeleccionada={diaActivo}
               agregando={agregando}
               onAgregar={agregarSugerencia}
               onVerDetalle={setVistaActividad}
             />
           </View>
           {vistaActividad && (
-            <DetalleActividadModal vistaInicial={vistaActividad} datos={datosActividad} hoy={ahoraSaludo} onClose={() => setVistaActividad(null)} />
+            <DetalleActividadModal vistaInicial={vistaActividad} datos={datosActividad} hoy={diaActivo} onClose={() => setVistaActividad(null)} />
           )}
 
           {/* Actividades y estados del día seleccionado */}
           <TarjetaDiaPrincipal
             alturaCompacta={inicioDesplazable}
+            cargando={!semanaLista}
             fecha={diaActivo}
             registrosConRutina={registrosConRutina}
             notasDelDia={notasDelDia}

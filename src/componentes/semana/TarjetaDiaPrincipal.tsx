@@ -53,6 +53,7 @@ function obtenerTemaNota(categoria: string) {
 
 interface MainDayCardProps {
   fecha: Date;
+  cargando?: boolean;
   alturaCompacta?: boolean;
   registrosConRutina: Registro[];
   notasDelDia: EjercicioRegistro[];
@@ -66,6 +67,7 @@ interface MainDayCardProps {
 
 function TarjetaDiaPrincipal({
   fecha,
+  cargando = false,
   alturaCompacta = false,
   registrosConRutina,
   notasDelDia,
@@ -95,7 +97,11 @@ function TarjetaDiaPrincipal({
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {!tieneContenido ? (
+        {cargando ? (
+          <View style={styles.emptyContainer}>
+            <Text style={styles.emptySubtext}>Cargando actividades de la semana…</Text>
+          </View>
+        ) : !tieneContenido ? (
           <View style={styles.emptyContainer}>
             <View style={styles.emptyIconBox}>
               <Ionicons name="barbell-outline" size={26} color="rgba(255, 255, 255, 0.7)" />

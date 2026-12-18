@@ -8,14 +8,15 @@ import Animated, {
 } from 'react-native-reanimated';
 import { fuentes } from '../../constantes/colores';
 import type { DatosActividad } from '../../servicios/resumenActividad';
+import { aISO } from '../../utilidades/fechas';
 import { Registro, Rutina } from '../../tipos';
 import { calcularActividad, type VistaActividad } from '../../utilidades/actividad';
 import PanelBrillo from '../comunes/PanelBrillo';
 
 type Props = {
   datos: DatosActividad | null;
-  registrosHoy: Registro[];
-  hoy: Date;
+  registrosDia: Registro[];
+  fechaSeleccionada: Date;
   agregando: boolean;
   onAgregar: (rutina: Rutina) => void;
   onVerDetalle: (vista: VistaActividad) => void;
@@ -49,19 +50,20 @@ function BotonAgregar({ agregando, onPress }: { agregando: boolean; onPress: () 
   );
 }
 
-export default function TarjetaActividadResumen({ datos, registrosHoy, hoy, agregando, onAgregar, onVerDetalle }: Props) {
-  const { dias, fechaHoy, entrenamientos, fechas, diasSemana, pendientes, totalPlan, diasPlan } = calcularActividad(datos, hoy);
+export default function TarjetaActividadResumen({ datos, registrosDia, fechaSeleccionada, agregando, onAgregar, onVerDetalle }: Props) {
+  const { dias, fechaHoy, entrenamientos, fechas, diasSemana, pendientes, totalPlan, diasPlan } = calcularActividad(datos, fechaSeleccionada);
   const disponible = Boolean(datos && datos.estadoHistorial !== 'sin_datos');
   const plan = datos?.planActivo;
   const indiceHoy = dias.indexOf(fechaHoy);
   const sugerida = datos?.rutinasPlan.find((r) =>
-    r.dia_sugerido === indiceHoy && !registrosHoy.some((registro) => registro.rutina_id === r.id)
+    r.dia_sugerido === indiceHoy && !registrosDia.some((registro) => registro.rutina_id === r.id)
   );
-  const programadasHoy = registrosHoy.filter((r) => r.rutina_id || r.rutina_nombre || r.rutinas?.nombre);
+  const programadasHoy = registrosDia.filter((r) => r.rutina_id || r.rutina_nombre || r.rutinas?.nombre);
+  const esHoy = fechaHoy === aISO(new Date());
   const metricas = [
-    { valor: disponible ? `${diasSemana}/7` : '—', etiqueta: 'Días esta semana', tipo: 'semana' as const },
-    { valor: disponible && plan && diasPlan ? String(pendientes.length) : '—', etiqueta: 'Por entrenar', tipo: 'pendientes' as const },
-    { valor: disponible ? String(entrenamientos.length) : '—', etiqueta: 'Entrenamientos', tipo: 'historial' as const },
+    { valor: disponible ? `${diasSemana}/7` : '—', etiqueta: 'Días entrenados', tipo: 'semana' as const },
+    { valor: disponible && plan && diasPlan ? String(pendientes.length) : '—', etiqueta: 'Por entrenar del plan', tipo: 'pendientes' as const },
+    { valor: disponible ? String(entrenamientos.length) : '—', etiqueta: 'Total entrenamientos', tipo: 'historial' as const },
   ];
 
   return (
@@ -77,6 +79,7 @@ export default function TarjetaActividadResumen({ datos, registrosHoy, hoy, agre
         <View style={styles.icono}><Ionicons name="pulse-outline" size={17} color={AIRE} /></View>
         <Text style={styles.titulo}>Actividad de entrenamiento</Text>
       </View>
+      <Text style={styles.etiqueta}>Hasta el {fechaHoy} · semana de la fecha seleccionada</Text>
       <View style={styles.metricas}>
         {metricas.map((m, i) => (
           <Pressable accessibilityRole="button" accessibilityLabel={`${m.etiqueta}, ${m.valor}. Ver detalle`} onPress={() => onVerDetalle({ tipo: m.tipo })} key={m.etiqueta} style={({ pressed }) => [styles.metrica, i > 0 && styles.divisor, pressed && styles.pulsado]}>
@@ -96,7 +99,7 @@ export default function TarjetaActividadResumen({ datos, registrosHoy, hoy, agre
       <Pressable accessibilityRole="button" onPress={() => onVerDetalle({ tipo: 'plan' })} style={styles.plan}>
         <Ionicons name="layers-outline" color="#B9A7F5" size={15} />
         <Text style={styles.planNombre} numberOfLines={1}>{plan ? plan.nombre : 'Sin plan activo'}</Text>
-        {plan && <Text style={styles.planTotal}>{disponible ? totalPlan : '—'} entrenamientos</Text>}
+        {plan && <Text style={styles.planTotal}>{disponible ? totalPlan : '—'} del plan</Text>}
         <Ionicons name="chevron-forward" color="#B9A7F5" size={14} />
       </Pressable>
       <Pressable accessibilityRole="button" onPress={() => onVerDetalle({ tipo: 'historial' })} style={styles.enlace}>
@@ -110,14 +113,14 @@ export default function TarjetaActividadResumen({ datos, registrosHoy, hoy, agre
         <View style={styles.programadas}>
           <Ionicons name="calendar-outline" size={14} color={AIRE} />
           <Text style={styles.programadasTexto} numberOfLines={2}>
-            Hoy · {programadasHoy.map((r) => r.rutina_nombre || r.rutinas?.nombre || 'Rutina').join(' · ')}
+            {esHoy ? 'Hoy' : 'Fecha seleccionada'} · {programadasHoy.map((r) => r.rutina_nombre || r.rutinas?.nombre || 'Rutina').join(' · ')}
           </Text>
         </View>
       )}
       {sugerida && (
         <View style={styles.sugerencia}>
           <View style={styles.sugerenciaTexto}>
-            <Text style={styles.sugerenciaEtiqueta}>SUGERIDO PARA HOY</Text>
+            <Text style={styles.sugerenciaEtiqueta}>{esHoy ? 'SUGERIDO PARA HOY' : 'SUGERIDO PARA LA FECHA'}</Text>
             <Text style={styles.nombreRutina} numberOfLines={2}>{sugerida.nombre}</Text>
           </View>
           <BotonAgregar agregando={agregando} onPress={() => onAgregar(sugerida)} />

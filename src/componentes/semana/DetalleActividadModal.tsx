@@ -183,16 +183,17 @@ export default function DetalleActividadModal({ vistaInicial, datos, hoy, onClos
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scroll}>
             {seleccionado ? <DetalleRegistro key={seleccionado.id} item={seleccionado} /> : (
               <>
+                <Text style={styles.suave}>Resumen hasta el {fechaVisible(aISO(hoy))}.</Text>
                 {!disponible && <Text style={styles.aviso}>El historial todavía no está disponible.</Text>}
                 {datos?.estadoHistorial === 'cache' && <Text style={styles.aviso}>Mostrando el historial guardado en el dispositivo.</Text>}
                 {vista.tipo === 'semana' && (
                   <View style={styles.bloque}>
                     <Text style={styles.subtitulo}>{actividad.diasSemana} de 7 días entrenados</Text>
                     {actividad.dias.map((d, i) => (
-                      <Pressable key={d} accessibilityRole="button" style={styles.filaSimple} onPress={() => { setVista({ tipo: 'dia', fecha: d }); setPeriodo('todos'); setPlanFiltro('todos'); }}>
+                      <Pressable key={d} accessibilityRole="button" disabled={d > actividad.fechaHoy} style={styles.filaSimple} onPress={() => { setVista({ tipo: 'dia', fecha: d }); setPeriodo('todos'); setPlanFiltro('todos'); }}>
                         <Ionicons name={actividad.fechas.has(d) ? 'checkmark-circle' : 'ellipse-outline'} color={actividad.fechas.has(d) ? AZUL : '#718092'} size={18} />
                         <Text style={[styles.nombre, styles.flex]}>{fechaVisible(d)}</Text>
-                        <Text style={styles.suave}>{actividad.entrenamientos.filter((e) => e.fecha === d).length} sesiones</Text>
+                        <Text style={styles.suave}>{d > actividad.fechaHoy ? 'Tras el corte' : `${actividad.entrenamientos.filter((e) => e.fecha === d).length} sesiones`}</Text>
                         <Ionicons name="chevron-forward" color={AZUL} size={15} />
                       </Pressable>
                     ))}
@@ -201,7 +202,7 @@ export default function DetalleActividadModal({ vistaInicial, datos, hoy, onClos
                 {vista.tipo === 'pendientes' && (
                   <View style={styles.lista}>
                     <Text style={styles.subtitulo}>{datos?.planActivo ? datos.planActivo.nombre : 'Sin plan activo'}</Text>
-                    <Text style={styles.suave}>Días restantes según los días sugeridos del plan activo. Un día cuenta como entrenado al completar una sesión.</Text>
+                    <Text style={styles.suave}>Días restantes desde la fecha seleccionada según el plan activo actual. Un día del plan se cumple al completar una sesión de ese plan.</Text>
                     {datos?.planActivo && !actividad.diasPlan && <Text style={styles.suave}>El plan aún no tiene días sugeridos asignados.</Text>}
                     {!!actividad.diasPlan && actividad.pendientes.length === 0 && <Text style={styles.suave}>No quedan días programados pendientes esta semana.</Text>}
                     {actividad.pendientes.map((d) => <View key={d} style={styles.bloque}><Text style={styles.nombre}>{fechaVisible(d)}</Text><Text style={styles.suave}>{datos?.rutinasPlan.filter((r) => r.dia_sugerido === actividad.dias.indexOf(d)).map((r) => r.nombre).join(' · ')}</Text></View>)}

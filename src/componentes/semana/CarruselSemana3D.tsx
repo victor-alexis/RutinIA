@@ -21,7 +21,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { addWeeks, isSameDay } from 'date-fns';
+import { addWeeks, format, isSameDay } from 'date-fns';
+import { es } from 'date-fns/locale';
 import { fuentes, noir } from '../../constantes/colores';
 import { Registro } from '../../tipos';
 import { aISO, diasDeSemana, nombreDia } from '../../utilidades/fechas';
@@ -164,6 +165,22 @@ function CarruselSemana3D({
 
   return (
     <View style={styles.outerContainer} onLayout={handleLayout}>
+      <View style={styles.mesCabecera}>
+        <View style={styles.mesTitulo}>
+          <Ionicons name="calendar-outline" size={15} color={noir.info} />
+          <Text style={styles.mesTexto}>{format(diaActivo, 'MMMM yyyy', { locale: es })}</Text>
+        </View>
+        {!isSameDay(diaActivo, new Date()) && (
+          <Pressable accessibilityRole="button" style={styles.botonHoy} onPress={() => {
+            const hoy = new Date();
+            vibrarBoton();
+            onCambiarSemana(hoy);
+            onCambiarDia(hoy);
+          }}>
+            <Text style={styles.textoHoy}>Hoy</Text>
+          </Pressable>
+        )}
+      </View>
       {/* Carrusel 3D Cilíndrico de Días con Flechas en los Extremos */}
       <View style={styles.carouselRow}>
         {/* Flecha Extremo Izquierdo: Semana Anterior */}
@@ -435,6 +452,11 @@ function Carousel3DDayFace({
 }
 
 const styles = StyleSheet.create({
+  mesCabecera: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8, minHeight: 28, marginBottom: 3 },
+  mesTitulo: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  mesTexto: { color: '#F0F3F8', fontFamily: fuentes.semiBold, fontSize: 14, textTransform: 'capitalize' },
+  botonHoy: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, backgroundColor: 'rgba(92,200,255,0.14)' },
+  textoHoy: { color: noir.info, fontFamily: fuentes.semiBold, fontSize: 11 },
   outerContainer: {
     backgroundColor: '#121215',
     borderRadius: 22,
