@@ -26,6 +26,7 @@ import PestanasSegmentadasSpotlight, {
 import {
   EjercicioBiblioteca,
   GRUPOS_MUSCULARES,
+  LISTA_EQUIPAMIENTOS,
   MAPA_GRUPOS,
   ORDENES_BIBLIOTECA,
   cargarBibliotecaEjercicios,
@@ -98,6 +99,22 @@ const TABS: SpotlightTabItem<VistaBiblioteca>[] = [
 ];
 
 const ORDEN_POR_ID = new Map(ORDENES_BIBLIOTECA.map((orden) => [orden.id, orden]));
+
+const ETIQUETAS_GRUPO_CORTO: Record<string, string> = {
+  'upper-back': 'Esp. alta',
+};
+
+// El catálogo tiene 18 grupos (incluido "Todos"): 2 filas fijas de 9.
+// Todos los chips quedan visibles sin desplazamiento horizontal.
+const GRUPOS_POR_FILA = Math.ceil(GRUPOS_MUSCULARES.length / 2);
+const FILAS_GRUPOS_MUSCULARES = Array.from(
+  { length: Math.ceil(GRUPOS_MUSCULARES.length / GRUPOS_POR_FILA) },
+  (_, fila) =>
+    GRUPOS_MUSCULARES.slice(
+      fila * GRUPOS_POR_FILA,
+      fila * GRUPOS_POR_FILA + GRUPOS_POR_FILA
+    )
+);
 
 function grupoInfo(grupoId: string) {
   return (
@@ -341,6 +358,40 @@ function SelectorBibliotecaContenido({
     filtros.equipos.length +
     (filtros.soloFavoritos ? 1 : 0) +
     (filtros.orden !== 'inteligente' ? 1 : 0);
+
+  const resumenFiltros = useMemo(() => {
+    const partes: string[] = [];
+
+    if (filtros.grupos.length > 0) {
+      if (filtros.grupos.length === 1) {
+        const nombreGrupo =
+          GRUPOS_MUSCULARES.find((grupo) => grupo.id === filtros.grupos[0])
+            ?.nombre || filtros.grupos[0];
+        partes.push(nombreGrupo);
+      } else {
+        partes.push(`${filtros.grupos.length} grupos`);
+      }
+    }
+
+    if (filtros.equipos.length > 0) {
+      if (filtros.equipos.length === 1) {
+        const nombreEquipo =
+          LISTA_EQUIPAMIENTOS.find(
+            (equipo) => equipo.id === filtros.equipos[0]
+          )?.nombre || filtros.equipos[0];
+        partes.push(nombreEquipo);
+      } else {
+        partes.push(`${filtros.equipos.length} equipos`);
+      }
+    }
+
+    if (filtros.soloFavoritos) partes.push('Solo favoritos');
+    if (filtros.orden !== 'inteligente') partes.push(ordenActual.nombre);
+
+    return partes.length > 0
+      ? partes.join(' · ')
+      : 'Músculo, equipo y orden';
+  }, [filtros, ordenActual]);
 
   const placeholderBusqueda =
     vista === 'listas' && !listaAbierta
@@ -1245,191 +1296,122 @@ function SelectorBibliotecaContenido({
                     setFiltrosVisible(true);
                   }}
                   style={({ pressed }) => [
-                    styles.filterBtn,
-                    filtrosActivos > 0 && styles.filterBtnActiva,
-                    pressed && { opacity: 0.8 },
+                    styles.filterBar,
+                    filtrosActivos > 0 && styles.filterBarActiva,
+                    pressed && { opacity: 0.85 },
                   ]}
                   accessibilityRole="button"
-                  accessibilityLabel="Abrir filtros"
+                  accessibilityLabel={`Abrir filtros. ${resumenFiltros}`}
                 >
-                  <Ionicons
-                    name="options-outline"
-                    size={14}
-                    color={filtrosActivos > 0 ? noir.info : noir.muted}
-                  />
-                  <Text
+                  <View
                     style={[
-                      styles.filterBtnText,
-                      filtrosActivos > 0 && styles.filterBtnTextActiva,
+                      styles.filterBarIcon,
+                      filtrosActivos > 0 && styles.filterBarIconActiva,
                     ]}
-                  >
-                    Filtros
-                  </Text>
-                  {filtrosActivos > 0 ? (
-                    <View style={styles.filterCount}>
-                      <Text style={styles.filterCountText}>{filtrosActivos}</Text>
-                    </View>
-                  ) : null}
-                </Pressable>
-
-                <Pressable
-                  onPress={() => {
-                    vibrarBoton(8);
-                    setTecladoVisible(false);
-                    setFiltrosVisible(true);
-                  }}
-                  style={({ pressed }) => [
-                    styles.sortBtn,
-                    pressed && { opacity: 0.8 },
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Orden actual: ${ordenActual.nombre}`}
-                >
-                  <Ionicons
-                    name={ordenActual.icono as any}
-                    size={13}
-                    color={
-                      filtros.orden !== 'inteligente' ? noir.info : noir.muted
-                    }
-                  />
-                  <Text
-                    style={[
-                      styles.sortBtnText,
-                      filtros.orden !== 'inteligente' &&
-                        styles.sortBtnTextActiva,
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {ordenActual.nombre}
-                  </Text>
-                </Pressable>
-
-                {vista === 'explorar' ? (
-                  <Pressable
-                    onPress={() => {
-                      vibrarBoton(9);
-                      setFiltros((prev) => ({
-                        ...prev,
-                        soloFavoritos: !prev.soloFavoritos,
-                      }));
-                    }}
-                    style={({ pressed }) => [
-                      styles.quickFavBtn,
-                      filtros.soloFavoritos && styles.quickFavBtnActiva,
-                      pressed && { opacity: 0.8 },
-                    ]}
-                    accessibilityRole="switch"
-                    accessibilityState={{ checked: filtros.soloFavoritos }}
-                    accessibilityLabel="Mostrar solo favoritos"
                   >
                     <Ionicons
-                      name={filtros.soloFavoritos ? 'heart' : 'heart-outline'}
-                      size={14}
-                      color={filtros.soloFavoritos ? '#FF6B8A' : noir.muted}
+                      name="options-outline"
+                      size={15}
+                      color={filtrosActivos > 0 ? noir.info : noir.muted}
                     />
-                  </Pressable>
-                ) : null}
+                  </View>
+                  <View style={styles.filterBarCopy}>
+                    <Text
+                      style={[
+                        styles.filterBarTitle,
+                        filtrosActivos > 0 && styles.filterBarTitleActiva,
+                      ]}
+                    >
+                      Filtros
+                    </Text>
+                    <Text style={styles.filterBarSummary} numberOfLines={1}>
+                      {resumenFiltros}
+                    </Text>
+                  </View>
+                  {filtrosActivos > 0 ? (
+                    <View style={styles.filterCount}>
+                      <Text style={styles.filterCountText}>
+                        {filtrosActivos}
+                      </Text>
+                    </View>
+                  ) : null}
+                  <Ionicons
+                    name="chevron-up"
+                    size={14}
+                    color={noir.muted2}
+                  />
+                </Pressable>
 
                 {filtrosActivos > 0 ? (
                   <Pressable
                     onPress={limpiarFiltros}
                     style={({ pressed }) => [
-                      styles.clearBtn,
+                      styles.clearFilterBtn,
                       pressed && { opacity: 0.7 },
                     ]}
                     hitSlop={6}
                     accessibilityRole="button"
                     accessibilityLabel="Limpiar filtros"
                   >
-                    <Ionicons name="close" size={14} color={noir.muted2} />
+                    <Ionicons name="close" size={16} color={noir.muted} />
                   </Pressable>
                 ) : null}
               </View>
 
-              {/* Grupos musculares con selección múltiple */}
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.gruposScroll}
-                style={styles.gruposWrapper}
-              >
-                <Pressable
-                  onPress={() => alternarGrupo('todos')}
-                  style={({ pressed }) => [
-                    styles.chipGrupo,
-                    filtros.grupos.length === 0 && {
-                      backgroundColor: `${noir.info}1F`,
-                      borderColor: `${noir.info}66`,
-                    },
-                    pressed && { opacity: 0.8 },
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityState={
-                    filtros.grupos.length === 0 ? { selected: true } : {}
-                  }
-                  hitSlop={{ top: 7, bottom: 7 }}
-                >
-                  <Ionicons
-                    name="grid-outline"
-                    size={12}
-                    color={
-                      filtros.grupos.length === 0 ? noir.info : noir.muted
-                    }
-                  />
-                  <Text
-                    style={[
-                      styles.chipGrupoText,
-                      filtros.grupos.length === 0 && {
-                        color: noir.info,
-                        fontFamily: fuentes.bold,
-                      },
-                    ]}
-                  >
-                    Todos
-                  </Text>
-                </Pressable>
+              {/* Grupos musculares: 2 filas fijas, todos visibles sin scroll */}
+              <View style={styles.gruposGrid}>
+                {FILAS_GRUPOS_MUSCULARES.map((fila, filaIdx) => (
+                  <View key={`fila-grupos-${filaIdx}`} style={styles.gruposRow}>
+                    {fila.map((grupo) => {
+                      const esTodos = grupo.id === 'todos';
+                      const activo = esTodos
+                        ? filtros.grupos.length === 0
+                        : filtros.grupos.includes(grupo.id);
+                      const color = colorDeGrupo(grupo.id);
+                      const etiqueta =
+                        ETIQUETAS_GRUPO_CORTO[grupo.id] || grupo.nombre;
 
-                {GRUPOS_MUSCULARES.filter((grupo) => grupo.id !== 'todos').map(
-                  (grupo) => {
-                    const activo = filtros.grupos.includes(grupo.id);
-                    const color = colorDeGrupo(grupo.id);
-                    return (
-                      <Pressable
-                        key={grupo.id}
-                        onPress={() => alternarGrupo(grupo.id)}
-                        style={({ pressed }) => [
-                          styles.chipGrupo,
-                          activo && {
-                            backgroundColor: `${color}1A`,
-                            borderColor: `${color}5C`,
-                          },
-                          pressed && { opacity: 0.8 },
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityState={activo ? { selected: true } : {}}
-                        hitSlop={{ top: 7, bottom: 7 }}
-                      >
-                        <Ionicons
-                          name={grupo.icono as any}
-                          size={12}
-                          color={activo ? color : noir.muted}
-                        />
-                        <Text
-                          style={[
-                            styles.chipGrupoText,
+                      return (
+                        <Pressable
+                          key={grupo.id}
+                          onPress={() => alternarGrupo(grupo.id)}
+                          style={({ pressed }) => [
+                            styles.chipGrupo,
                             activo && {
-                              color,
-                              fontFamily: fuentes.bold,
+                              backgroundColor: `${color}1A`,
+                              borderColor: `${color}5C`,
                             },
+                            pressed && { opacity: 0.8 },
                           ]}
+                          accessibilityRole="button"
+                          accessibilityState={activo ? { selected: true } : {}}
+                          accessibilityLabel={`Grupo muscular: ${grupo.nombre}`}
                         >
-                          {grupo.nombre}
-                        </Text>
-                      </Pressable>
-                    );
-                  }
-                )}
-              </ScrollView>
+                          <Ionicons
+                            name={grupo.icono as any}
+                            size={14}
+                            color={activo ? color : noir.muted}
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.chipGrupoText,
+                              etiqueta.length > 8 &&
+                                styles.chipGrupoTextLarga,
+                              activo && {
+                                color,
+                                fontFamily: fuentes.bold,
+                              },
+                            ]}
+                          >
+                            {etiqueta}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ))}
+              </View>
 
               {/* Contador y modo actual */}
               <View style={styles.resultsRow}>
