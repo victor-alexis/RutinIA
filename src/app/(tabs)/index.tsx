@@ -10,6 +10,8 @@ import EjecutarEntrenamientoModal from '../../componentes/entrenamiento/Ejecutar
 import FondoPantalla from '../../componentes/comunes/FondoPantalla';
 import TarjetaDiaPrincipal from '../../componentes/semana/TarjetaDiaPrincipal';
 import TarjetaActividadResumen from '../../componentes/semana/TarjetaActividadResumen';
+import DetalleActividadModal from '../../componentes/semana/DetalleActividadModal';
+import type { VistaActividad } from '../../utilidades/actividad';
 import EncabezadoEditorial from '../../componentes/comunes/EncabezadoEditorial';
 import CarruselSemana3D from '../../componentes/semana/CarruselSemana3D';
 import { BotonMetalLiquido } from '../../componentes/efectos/BotonMetalLiquido';
@@ -48,6 +50,18 @@ import { obtenerNamespaceDatos } from '../../utilidades/almacenamientoLocal';
 
 const DIAS_HISTORIAL_SALUDO = 120;
 
+// Reduce el tamaño según el ancho disponible. Los nombres muy largos pueden
+// ocupar varias líneas para conservar su contenido y la legibilidad.
+function tamanoSaludo(texto: string, ancho: number, maximo: number): number {
+  if (!ancho) return maximo;
+  const unidades = Array.from(texto).reduce((total, letra) => {
+    if (/\s/u.test(letra)) return total + 0.3;
+    if (/[MW@]/u.test(letra) || (letra.codePointAt(0) ?? 0) > 0xffff) return total + 1;
+    return total + (/[ilI.,'!]/u.test(letra) ? 0.32 : 0.62);
+  }, 0);
+  return Math.max(18, Math.min(maximo, Math.floor((ancho * 0.96) / Math.max(unidades, 1))));
+}
+
 const TONOS_SALUDO: Record<TonoSaludo, { punto: string; texto: string }> = {
   activo: { punto: noir.info, texto: noir.info },
   exito: { punto: noir.mint, texto: noir.mint },
@@ -81,6 +95,7 @@ export default function Semana() {
   const [diaActivo, setDiaActivo] = useState(new Date());
   const [registros, setRegistros] = useState<Registro[]>([]);
   const [datosActividad, setDatosActividad] = useState<DatosActividad | null>(null);
+  const [vistaActividad, setVistaActividad] = useState<VistaActividad | null>(null);
   const [registrosHoy, setRegistrosHoy] = useState<Registro[]>([]);
   const [agregando, setAgregando] = useState(false);
   const agregandoRef = useRef(false);
@@ -91,6 +106,7 @@ export default function Semana() {
 
   // Saludo editorial dinámico basado en la cuenta y las métricas recientes.
   const [nombreCuenta, setNombreCuenta] = useState('');
+  const [anchoSaludo, setAnchoSaludo] = useState(0);
   const [resumenSaludo, setResumenSaludo] = useState<
     ResumenEntrenamientoSaludo[] | null
   >(null);
@@ -332,6 +348,7 @@ export default function Semana() {
     [ahoraSaludo, nombreCuenta, resumenSaludo, sesionActivaInfo]
   );
   const estiloTono = TONOS_SALUDO[saludo.tono];
+  const fuenteSaludo = tamanoSaludo(saludo.titulo, anchoSaludo, isLandscape ? 23 : isCompact ? 26 : 29);
 
   const abrirEjecutarRutina = (r: Registro) => {
     setRegistroEjecutar(r);
@@ -387,6 +404,7 @@ export default function Semana() {
 
           {/* SALUDO EDITORIAL DINÁMICO: HORA + MÉTRICAS */}
           <View
+            onLayout={(evento) => setAnchoSaludo(evento.nativeEvent.layout.width - 2)}
             style={[
               styles.greeting,
               { marginBottom: isLandscape ? 6 : 12 },
@@ -407,14 +425,11 @@ export default function Semana() {
               </Text>
             </View>
             <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.74}
               style={[
                 styles.greetingTitle,
                 {
-                  fontSize: isLandscape ? 23 : isCompact ? 26 : 29,
-                  lineHeight: isLandscape ? 26 : isCompact ? 29 : 33,
+                  fontSize: fuenteSaludo,
+                  lineHeight: Math.ceil(fuenteSaludo * 1.15),
                 },
               ]}
             >
@@ -443,8 +458,12 @@ export default function Semana() {
               hoy={ahoraSaludo}
               agregando={agregando}
               onAgregar={agregarSugerencia}
+              onVerDetalle={setVistaActividad}
             />
           </View>
+          {vistaActividad && (
+            <DetalleActividadModal vistaInicial={vistaActividad} datos={datosActividad} hoy={ahoraSaludo} onClose={() => setVistaActividad(null)} />
+          )}
 
           {/* Actividades y estados del día seleccionado */}
           <TarjetaDiaPrincipal

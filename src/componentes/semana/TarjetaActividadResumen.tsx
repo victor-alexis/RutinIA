@@ -7,9 +7,9 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { fuentes } from '../../constantes/colores';
-import { DatosActividad } from '../../servicios/resumenActividad';
+import type { DatosActividad } from '../../servicios/resumenActividad';
 import { Registro, Rutina } from '../../tipos';
-import { aISO, diasDeSemana } from '../../utilidades/fechas';
+import { calcularActividad, type VistaActividad } from '../../utilidades/actividad';
 import PanelBrillo from '../comunes/PanelBrillo';
 
 type Props = {
@@ -18,6 +18,7 @@ type Props = {
   hoy: Date;
   agregando: boolean;
   onAgregar: (rutina: Rutina) => void;
+  onVerDetalle: (vista: VistaActividad) => void;
 };
 
 const DIAS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
@@ -48,21 +49,19 @@ function BotonAgregar({ agregando, onPress }: { agregando: boolean; onPress: () 
   );
 }
 
-export default function TarjetaActividadResumen({ datos, registrosHoy, hoy, agregando, onAgregar }: Props) {
-  const dias = diasDeSemana(hoy).map(aISO);
-  const entrenamientos = (datos?.entrenamientos || []).filter((r) => r.fecha <= aISO(hoy));
-  const fechas = new Set(entrenamientos.map((r) => r.fecha));
-  const diasSemana = dias.filter((d) => fechas.has(d)).length;
+export default function TarjetaActividadResumen({ datos, registrosHoy, hoy, agregando, onAgregar, onVerDetalle }: Props) {
+  const { dias, fechaHoy, entrenamientos, fechas, diasSemana, pendientes, totalPlan, diasPlan } = calcularActividad(datos, hoy);
+  const disponible = Boolean(datos && datos.estadoHistorial !== 'sin_datos');
   const plan = datos?.planActivo;
-  const totalPlan = plan ? entrenamientos.filter((r) => r.plan_id === plan.id).length : 0;
-  const indiceHoy = dias.indexOf(aISO(hoy));
-  const sugerida = datos?.rutinasPlan.find((r) => r.dia_sugerido === indiceHoy);
-  const yaAgregada = sugerida && registrosHoy.some((r) => r.rutina_id === sugerida.id);
+  const indiceHoy = dias.indexOf(fechaHoy);
+  const sugerida = datos?.rutinasPlan.find((r) =>
+    r.dia_sugerido === indiceHoy && !registrosHoy.some((registro) => registro.rutina_id === r.id)
+  );
   const programadasHoy = registrosHoy.filter((r) => r.rutina_id || r.rutina_nombre || r.rutinas?.nombre);
   const metricas = [
-    { valor: datos ? `${diasSemana}/7` : '—', etiqueta: 'Días esta semana' },
-    { valor: datos ? String(fechas.size) : '—', etiqueta: 'Días totales' },
-    { valor: datos ? String(entrenamientos.length) : '—', etiqueta: 'Entrenamientos' },
+    { valor: disponible ? `${diasSemana}/7` : '—', etiqueta: 'Días esta semana', tipo: 'semana' as const },
+    { valor: disponible && plan && diasPlan ? String(pendientes.length) : '—', etiqueta: 'Por entrenar', tipo: 'pendientes' as const },
+    { valor: disponible ? String(entrenamientos.length) : '—', etiqueta: 'Entrenamientos', tipo: 'historial' as const },
   ];
 
   return (
@@ -80,25 +79,33 @@ export default function TarjetaActividadResumen({ datos, registrosHoy, hoy, agre
       </View>
       <View style={styles.metricas}>
         {metricas.map((m, i) => (
-          <View key={m.etiqueta} style={[styles.metrica, i > 0 && styles.divisor]}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${m.etiqueta}, ${m.valor}. Ver detalle`} onPress={() => onVerDetalle({ tipo: m.tipo })} key={m.etiqueta} style={({ pressed }) => [styles.metrica, i > 0 && styles.divisor, pressed && styles.pulsado]}>
             <Text style={styles.valor}>{m.valor}</Text>
             <Text style={styles.etiqueta}>{m.etiqueta}</Text>
-          </View>
+          </Pressable>
         ))}
       </View>
       <View style={styles.semana} accessibilityLabel={`${diasSemana} días entrenados esta semana`}>
         {dias.map((d, i) => (
-          <View key={d} style={styles.dia}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Ver actividad del ${d}`} onPress={() => onVerDetalle({ tipo: 'dia', fecha: d })} key={d} style={styles.dia}>
             <View style={[styles.barra, fechas.has(d) && styles.barraActiva, i === indiceHoy && styles.barraHoy]} />
             <Text style={[styles.letra, i === indiceHoy && { color: AIRE }]}>{DIAS[i]}</Text>
-          </View>
+          </Pressable>
         ))}
       </View>
-      <View style={styles.plan}>
+      <Pressable accessibilityRole="button" onPress={() => onVerDetalle({ tipo: 'plan' })} style={styles.plan}>
         <Ionicons name="layers-outline" color="#B9A7F5" size={15} />
         <Text style={styles.planNombre} numberOfLines={1}>{plan ? plan.nombre : 'Sin plan activo'}</Text>
-        {plan && <Text style={styles.planTotal}>{totalPlan} entrenamientos</Text>}
-      </View>
+        {plan && <Text style={styles.planTotal}>{disponible ? totalPlan : '—'} entrenamientos</Text>}
+        <Ionicons name="chevron-forward" color="#B9A7F5" size={14} />
+      </Pressable>
+      <Pressable accessibilityRole="button" onPress={() => onVerDetalle({ tipo: 'historial' })} style={styles.enlace}>
+        <Ionicons name="list-outline" color={AIRE} size={15} />
+        <Text style={styles.enlaceTexto}>Ver historial y estadísticas</Text>
+        <Ionicons name="chevron-forward" color={AIRE} size={14} />
+      </Pressable>
+      {datos?.estadoHistorial === 'cache' && <Text style={styles.etiqueta}>Historial guardado sin conexión</Text>}
+      {datos?.estadoHistorial === 'sin_datos' && <Text style={styles.etiqueta}>No se pudo cargar el historial</Text>}
       {programadasHoy.length > 0 && (
         <View style={styles.programadas}>
           <Ionicons name="calendar-outline" size={14} color={AIRE} />
@@ -107,7 +114,7 @@ export default function TarjetaActividadResumen({ datos, registrosHoy, hoy, agre
           </Text>
         </View>
       )}
-      {sugerida && !yaAgregada && (
+      {sugerida && (
         <View style={styles.sugerencia}>
           <View style={styles.sugerenciaTexto}>
             <Text style={styles.sugerenciaEtiqueta}>SUGERIDO PARA HOY</Text>
@@ -127,6 +134,9 @@ const styles = StyleSheet.create({
   titulo: { color: '#F0F5FA', fontFamily: fuentes.bold, fontSize: 15, flex: 1 },
   metricas: { flexDirection: 'row' },
   metrica: { flex: 1, paddingHorizontal: 6 },
+  pulsado: { opacity: 0.65 },
+  enlace: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  enlaceTexto: { color: AIRE, fontFamily: fuentes.semiBold, fontSize: 12, flex: 1 },
   divisor: { borderLeftWidth: 1, borderLeftColor: 'rgba(255,255,255,0.12)' },
   valor: { color: '#FFFFFF', fontFamily: fuentes.bold, fontSize: 22, lineHeight: 26 },
   etiqueta: { color: '#AAB5C2', fontFamily: fuentes.medium, fontSize: 10 },

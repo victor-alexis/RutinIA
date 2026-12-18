@@ -28,13 +28,13 @@ export type SaludoDinamico = {
 
 const MAX_DIAS_RACHA = 366;
 
-function nombreDePila(nombre?: string | null): string {
+function nombreParaSaludo(nombre?: string | null): string {
   const limpio = (nombre || '').trim();
   if (!limpio) return '';
   // La cuenta local por defecto se llama "Modo Invitado / Local": no es un
   // nombre de persona y sonaría raro en el saludo.
   if (/^modo invitado\b/i.test(limpio)) return '';
-  return limpio.split(/\s+/)[0];
+  return limpio;
 }
 
 function saludoPorHora(hora: number): string {
@@ -82,8 +82,8 @@ export function construirSaludoDinamico({
   metricasListas = true,
 }: EntradaSaludoDinamico): SaludoDinamico {
   const hora = ahora.getHours();
-  const nombrePila = nombreDePila(nombre);
-  const saludoHora = conNombre(saludoPorHora(hora), nombrePila);
+  const nombreSaludo = nombreParaSaludo(nombre);
+  const saludoHora = conNombre(saludoPorHora(hora), nombreSaludo);
 
   if (!metricasListas) {
     return {
@@ -101,7 +101,7 @@ export function construirSaludoDinamico({
     if (total <= 0) {
       return {
         eyebrow: 'SESIÓN EN CURSO',
-        titulo: conNombre('A darle', nombrePila),
+        titulo: conNombre('A darle', nombreSaludo),
         detalle: `${nombreRutina} está abierto. Retómalo cuando quieras.`,
         tono: 'activo',
       };
@@ -113,7 +113,7 @@ export function construirSaludoDinamico({
         : `faltan ${restantes} ${restantes === 1 ? 'serie' : 'series'}`;
     return {
       eyebrow: 'SESIÓN EN CURSO',
-      titulo: conNombre('A darle', nombrePila),
+      titulo: conNombre('A darle', nombreSaludo),
       detalle: `${nombreRutina} · ${hechas}/${total} series · ${sufijo}`,
       tono: 'activo',
     };
@@ -181,7 +181,7 @@ export function construirSaludoDinamico({
             : sesionesSemana >= 4
               ? 'Buen ritmo'
               : 'Buen trabajo',
-        nombrePila
+        nombreSaludo
       ),
       detalle: detalle.join(' · '),
       tono: 'exito',

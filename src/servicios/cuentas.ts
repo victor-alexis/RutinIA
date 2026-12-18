@@ -170,6 +170,13 @@ function nombreDeUsuario(user: User): string {
 
 function avatarDeUsuario(user: User): string | null {
   const meta = (user.user_metadata || {}) as Record<string, unknown>;
+  // El proveedor OAuth puede sobrescribir avatar_url al volver a iniciar sesión.
+  // Una clave propia conserva también la decisión explícita de quitar la foto.
+  if (Object.prototype.hasOwnProperty.call(meta, 'rutinia_avatar_url')) {
+    return typeof meta.rutinia_avatar_url === 'string' && meta.rutinia_avatar_url.trim()
+      ? meta.rutinia_avatar_url.trim()
+      : null;
+  }
   if (typeof meta.avatar_url === 'string' && meta.avatar_url.trim()) {
     return meta.avatar_url.trim();
   }
@@ -177,6 +184,30 @@ function avatarDeUsuario(user: User): string | null {
     return meta.picture.trim();
   }
   return null;
+}
+
+// Recupera fotos subidas por versiones anteriores si OAuth reemplazó avatar_url.
+async function recuperarAvatarAnterior(user: User): Promise<void> {
+  const meta = (user.user_metadata || {}) as Record<string, unknown>;
+  if (Object.prototype.hasOwnProperty.call(meta, 'rutinia_avatar_url')) return;
+
+  const { data: archivos, error } = await supabase.storage.from('avatares').list(user.id, {
+    search: 'avatar.jpg',
+    limit: 10,
+  });
+  const archivo = archivos?.find((item) => item.name === 'avatar.jpg');
+  if (error || !archivo) return;
+
+  const { data: { user: actual }, error: errorUsuario } = await supabase.auth.getUser();
+  if (errorUsuario || actual?.id !== user.id) return;
+  if (Object.prototype.hasOwnProperty.call(actual.user_metadata || {}, 'rutinia_avatar_url')) return;
+
+  const { data } = supabase.storage.from('avatares').getPublicUrl(`${user.id}/avatar.jpg`);
+  const version = encodeURIComponent(archivo.updated_at || archivo.created_at || '1');
+  const { error: errorActualizacion } = await supabase.auth.updateUser({
+    data: { rutinia_avatar_url: `${data.publicUrl}?v=${version}` },
+  });
+  if (errorActualizacion) console.warn('No se pudo recuperar la foto anterior:', errorActualizacion.message);
 }
 
 function normalizarRegistro(valor: unknown): RegistroCuentas {
@@ -526,6 +557,9 @@ function suscribirEventosAuth(): void {
         upsertCuentaEnRegistro(registro, session.user, true);
         await guardarRegistro(registro);
         notificar();
+        if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
+          await recuperarAvatarAnterior(session.user);
+        }
       } catch (err) {
         console.warn('Error sincronizando cuenta autenticada:', err);
       }
@@ -1080,7 +1114,7 @@ export async function actualizarPerfilActual(datos: {
   const meta: Record<string, unknown> = {};
   if (datos.nombre !== undefined) meta.nombre = datos.nombre.trim();
   if (datos.color !== undefined) meta.color = datos.color;
-  if (datos.avatar_url !== undefined) meta.avatar_url = datos.avatar_url;
+  if (datos.avatar_url !== undefined) meta.rutinia_avatar_url = datos.avatar_url ?? '';
 
   const { data, error } = await supabase.auth.updateUser({ data: meta });
   if (error) throw traducirErrorAuth(error);
