@@ -1,4 +1,4 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { fuentes } from '../../constantes/colores';
 import { EjercicioRegistro, Registro } from '../../tipos';
@@ -90,20 +90,19 @@ function TarjetaDiaPrincipal({
         <Text style={styles.tituloActividad}>Actividades del día</Text>
         <Text style={styles.fechaActividad}>{nombreDia(fecha)}</Text>
       </View>
-      <ScrollView
-        contentContainerStyle={[
+      <View
+        style={[
           styles.scrollContent,
           !tieneContenido && styles.scrollContentEmpty,
         ]}
-        showsVerticalScrollIndicator={false}
       >
         {cargando ? (
-          <View style={styles.emptyContainer}>
+          <View style={[styles.emptyContainer, alturaCompacta && styles.emptyCompacto]}>
             <Text style={styles.emptySubtext}>Cargando actividades de la semana…</Text>
           </View>
         ) : !tieneContenido ? (
-          <View style={styles.emptyContainer}>
-            <View style={styles.emptyIconBox}>
+          <View style={[styles.emptyContainer, alturaCompacta && styles.emptyCompacto]}>
+            <View style={[styles.emptyIconBox, alturaCompacta && styles.iconoCompacto]}>
               <Ionicons name="barbell-outline" size={26} color="rgba(255, 255, 255, 0.7)" />
             </View>
             <Text style={styles.emptyTitle}>Sin actividades programadas</Text>
@@ -239,18 +238,19 @@ function TarjetaDiaPrincipal({
             )}
           </>
         )}
-      </ScrollView>
+      </View>
     </PanelBrillo>
   );
 }
 
 const styles = StyleSheet.create({
   mainCard: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 0,
     padding: 14,
-    minHeight: 145,
+    minHeight: 170,
   },
-  mainCardCompacta: { flex: 0, height: 220 },
+  mainCardCompacta: { minHeight: 145, padding: 12 },
   cabeceraActividad: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -385,12 +385,14 @@ const styles = StyleSheet.create({
     color: '#98A1AF',
   },
   emptyContainer: {
-    flex: 1,
+    flexGrow: 1,
     paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
   },
+  emptyCompacto: { paddingVertical: 8, gap: 6 },
+  iconoCompacto: { width: 42, height: 42, borderRadius: 21 },
   emptyIconBox: {
     width: 52,
     height: 52,

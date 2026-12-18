@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, ScrollView, Text, View, StyleSheet } from 'react-native';
+import { ScrollView, Text, View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import Head from 'expo-router/head';
@@ -71,12 +71,12 @@ const TONOS_SALUDO: Record<TonoSaludo, { punto: string; texto: string }> = {
   info: { punto: noir.pearl, texto: noir.muted },
 };
 
-function ContenedorInicio({ desplazable, children }: { desplazable: boolean; children: React.ReactNode }) {
-  return desplazable ? (
+function ContenedorInicio({ children }: { children: React.ReactNode }) {
+  return (
     <ScrollView style={styles.contenedor} contentContainerStyle={styles.contenidoDesplazable} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
       {children}
     </ScrollView>
-  ) : <View style={styles.contenedor}>{children}</View>;
+  );
 }
 
 export default function Semana() {
@@ -89,9 +89,9 @@ export default function Semana() {
     height,
     tabBarHeight,
   } = useLayout();
-  const administrarFijo = Platform.OS !== 'web' || width < 768;
-  const inicioDesplazable = administrarFijo || isLandscape || height < 740;
-  const tabBottomPadding = tabBarHeight + 12;
+  const espacioReducido = isLandscape || height < 740;
+  const densidadMovil = width < 500 && height < 860;
+  const tabBottomPadding = tabBarHeight + 8;
   const isFocused = useIsFocused();
   const [ref, setRef] = useState(new Date());
   const [diaActivo, setDiaActivo] = useState(new Date());
@@ -392,15 +392,16 @@ export default function Semana() {
       </Head>
       <SafeAreaView edges={['top']} style={{ flex: 1 }}>
         {/* CONTENIDO PRINCIPAL */}
-        <ContenedorInicio desplazable={inicioDesplazable}>
+        <ContenedorInicio>
         <View
           style={{
-            ...(inicioDesplazable ? { flexGrow: 1 } : { flex: 1 }),
+            flexGrow: 1,
+            flexShrink: 0,
             width: '100%',
             maxWidth: contentMaxWidth,
             alignSelf: 'center',
             paddingHorizontal: gutter,
-            paddingBottom: administrarFijo ? 8 : tabBottomPadding,
+            paddingBottom: tabBottomPadding,
           }}
         >
           {/* CABECERA EDITORIAL COMPARTIDA: MARCA + AVATAR */}
@@ -409,7 +410,7 @@ export default function Semana() {
             mostrarLogo
             style={{
               paddingTop: isLandscape ? 2 : 4,
-              marginBottom: isLandscape ? 4 : 12,
+              marginBottom: espacioReducido || densidadMovil ? 6 : 10,
             }}
           />
 
@@ -418,7 +419,7 @@ export default function Semana() {
             onLayout={(evento) => setAnchoSaludo(evento.nativeEvent.layout.width - 2)}
             style={[
               styles.greeting,
-              { marginBottom: isLandscape ? 6 : 12 },
+              { marginBottom: espacioReducido || densidadMovil ? 8 : 12 },
             ]}
           >
             <View style={styles.eyebrowRow}>
@@ -464,6 +465,7 @@ export default function Semana() {
 
           <View style={styles.resumenActividad}>
             <TarjetaActividadResumen
+              compacta={densidadMovil}
               datos={datosActividad}
               registrosDia={registrosDelDia}
               fechaSeleccionada={diaActivo}
@@ -478,7 +480,7 @@ export default function Semana() {
 
           {/* Actividades y estados del día seleccionado */}
           <TarjetaDiaPrincipal
-            alturaCompacta={inicioDesplazable}
+            alturaCompacta={espacioReducido || densidadMovil}
             cargando={!semanaLista}
             fecha={diaActivo}
             registrosConRutina={registrosConRutina}
@@ -500,7 +502,7 @@ export default function Semana() {
             }}
           />
 
-          {!administrarFijo && <View style={styles.myDiaWrap}>
+          <View style={styles.myDiaWrap}>
             <BotonMetalLiquido
               titulo="+ Administrar / Gestionar Día"
               onPress={() => setModalVisible(true)}
@@ -509,31 +511,14 @@ export default function Semana() {
                 !modalVisible &&
                 !modalEjecutarVisible
               }
-              height={54}
-              borderWidth={4}
-              tamano="lg"
-              style={{ alignSelf: 'stretch' }}
-            />
-          </View>}
-        </View>
-        </ContenedorInicio>
-
-        {administrarFijo && (
-          <View style={[
-            styles.pieAdministrar,
-            { maxWidth: contentMaxWidth, paddingHorizontal: gutter, paddingBottom: tabBarHeight + 6 },
-          ]}>
-            <BotonMetalLiquido
-              titulo="+ Administrar / Gestionar Día"
-              onPress={() => setModalVisible(true)}
-              activo={isFocused && !modalVisible && !modalEjecutarVisible}
-              height={50}
+              height={densidadMovil ? 48 : 54}
               borderWidth={4}
               tamano="lg"
               style={{ alignSelf: 'stretch' }}
             />
           </View>
-        )}
+        </View>
+        </ContenedorInicio>
 
         {/* Modal Detalle del Día (Pantalla Completa) */}
         <DiaDetalleModal
@@ -644,12 +629,6 @@ const styles = StyleSheet.create({
   myDiaWrap: {
     width: '100%',
     paddingTop: 8,
-    flexShrink: 0,
-  },
-  pieAdministrar: {
-    width: '100%',
-    alignSelf: 'center',
-    paddingTop: 6,
     flexShrink: 0,
   },
 });

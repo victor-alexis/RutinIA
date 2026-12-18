@@ -14,6 +14,7 @@ import { calcularActividad, type VistaActividad } from '../../utilidades/activid
 import PanelBrillo from '../comunes/PanelBrillo';
 
 type Props = {
+  compacta?: boolean;
   datos: DatosActividad | null;
   registrosDia: Registro[];
   fechaSeleccionada: Date;
@@ -50,7 +51,7 @@ function BotonAgregar({ agregando, onPress }: { agregando: boolean; onPress: () 
   );
 }
 
-export default function TarjetaActividadResumen({ datos, registrosDia, fechaSeleccionada, agregando, onAgregar, onVerDetalle }: Props) {
+export default function TarjetaActividadResumen({ compacta = false, datos, registrosDia, fechaSeleccionada, agregando, onAgregar, onVerDetalle }: Props) {
   const { dias, fechaHoy, entrenamientos, fechas, diasSemana, pendientes, totalPlan, diasPlan } = calcularActividad(datos, fechaSeleccionada);
   const disponible = Boolean(datos && datos.estadoHistorial !== 'sin_datos');
   const plan = datos?.planActivo;
@@ -67,7 +68,7 @@ export default function TarjetaActividadResumen({ datos, registrosDia, fechaSele
   ];
 
   return (
-    <PanelBrillo radius={20} style={styles.panel}>
+    <PanelBrillo radius={20} style={[styles.panel, compacta && styles.panelCompacto]}>
       <LinearGradient
         pointerEvents="none"
         colors={['rgba(72, 151, 201, 0.15)', 'rgba(72, 151, 201, 0.02)', 'transparent']}
@@ -132,6 +133,7 @@ export default function TarjetaActividadResumen({ datos, registrosDia, fechaSele
 
 const styles = StyleSheet.create({
   panel: { padding: 12, gap: 8, flexShrink: 0 },
+  panelCompacto: { padding: 10, gap: 5 },
   encabezado: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   icono: { width: 26, height: 26, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(117,206,255,0.12)' },
   titulo: { color: '#F0F5FA', fontFamily: fuentes.bold, fontSize: 15, flex: 1 },
