@@ -36,32 +36,31 @@ import { vibrarBoton } from '../../utilidades/hapticos';
 import { parsearRangoRepeticiones } from '../../utilidades/calculadoraFuerza';
 
 const DANGER = '#F08A9B';
+const MIN_SERIES = 1;
+const MAX_SERIES = 20;
+const SERIES_POR_DEFECTO = 3;
 
-type SerieInput = {
-  id: string;
-  peso: string;
-  reps: string;
-  /** Campos avanzados (solo se muestran al expandir) */
-  rir: string;
-  nota: string;
-  pesoI?: string;
-  repsI?: string;
-  repsMin?: number;
-  repsMax?: number;
-  repsParciales?: number;
-  esDropset?: boolean;
-  /** Indica si los detalles avanzados están expandidos para esta serie */
-  expandido?: boolean;
+/** Datos de series heredados de la rutina original; se conservan al guardar. */
+type DetalleBase = {
+  estado: string;
+  repsMin: number | null;
+  repsMax: number | null;
 };
 
 type EjercicioInput = {
   id: string;
   nombre: string;
   esUnilateral: boolean;
-  series: SerieInput[];
+  /** Único dato editable de volumen: cuántas series tendrá el ejercicio. */
+  series: number;
   grupoMuscular?: string;
   equipo?: string;
   gifUrl?: string;
+  /** Valores heredados de la rutina original (no editables en este apartado). */
+  pesoBase?: number | null;
+  repsMinBase?: number | null;
+  repsMaxBase?: number | null;
+  detallesBase?: DetalleBase[];
 };
 
 type Props = {
@@ -73,20 +72,11 @@ type Props = {
   onProgramarSemana?: (rutina: Rutina) => void;
 };
 
-const nuevaSerieVacia = (): SerieInput => ({
-  id: Date.now().toString() + Math.random().toString(),
-  peso: '',
-  reps: '',
-  rir: '',
-  nota: '',
-  expandido: false,
-});
-
 const nuevoEjercicioVacio = (): EjercicioInput => ({
   id: Date.now().toString() + Math.random().toString(),
   nombre: '',
   esUnilateral: false,
-  series: [nuevaSerieVacia()],
+  series: SERIES_POR_DEFECTO,
 });
 
 type TextInputProps = React.ComponentProps<typeof TextInput>;
@@ -118,32 +108,6 @@ function RutinaTextInput({
         onBlur?.(event);
       }}
       style={[styles.input, style, focused && styles.inputFocused]}
-    />
-  );
-}
-
-function SerieCell({
-  style,
-  onFocus,
-  onBlur,
-  ...props
-}: TextInputProps) {
-  const [focused, setFocused] = useState(false);
-
-  return (
-    <TextInput
-      {...props}
-      placeholderTextColor={props.placeholderTextColor ?? noir.muted2}
-      selectionColor={noir.ice}
-      onFocus={(event) => {
-        setFocused(true);
-        onFocus?.(event);
-      }}
-      onBlur={(event) => {
-        setFocused(false);
-        onBlur?.(event);
-      }}
-      style={[styles.serieCell, style, focused && styles.serieCellFocused]}
     />
   );
 }
@@ -209,20 +173,100 @@ function SelectorDias({
 function SectionHeading({
   index,
   title,
-  meta,
 }: {
   index: string;
   title: string;
-  meta?: string;
 }) {
   return (
     <View style={styles.sectionHeading}>
       <Text style={styles.sectionNumber}>{index}</Text>
       <Text style={styles.sectionTitle}>{title}</Text>
       <View style={styles.sectionRule} />
-      {meta ? <Text style={styles.sectionMeta}>{meta}</Text> : null}
     </View>
   );
+}
+
+/**
+ * Reconstruye el detalle base (rango de repeticiones por serie) de una rutina
+ * existente para conservarlo al guardar, ya que este apartado solo edita series.
+ */
+function construirDetallesBase(
+  e: {
+    repeticiones?: number | null;
+    repsMin?: number | null;
+    repsMax?: number | null;
+  },
+  parsed: ReturnType<typeof parsearEjercicioInfo>,
+  numSeries: number
+): DetalleBase[] {
+  const repsMinCol = typeof e.repsMin === 'number' ? e.repsMin : null;
+  const repsMaxCol = typeof e.repsMax === 'number' ? e.repsMax : null;
+  const repsFallback = typeof e.repeticiones === 'number' ? e.repeticiones : null;
+
+  return Array.from({ length: numSeries }, (_, i) => {
+    const sDetail = parsed.detallesSets[i];
+    let repsMin = sDetail?.repsMin ?? null;
+    let repsMax = sDetail?.repsMax ?? null;
+
+    if (repsMin === null && repsMax === null) {
+      const rawReps = sDetail?.repsD?.trim() || '';
+      const rango = rawReps ? parsearRangoRepeticiones(rawReps) : null;
+      repsMin = rango?.repsMin ?? repsMinCol ?? repsFallback;
+      repsMax = rango?.repsMax ?? repsMaxCol ?? repsFallback;
+    }
+    if (repsMin === null && repsMax !== null) repsMin = repsMax;
+    if (repsMax === null && repsMin !== null) repsMax = repsMin;
+
+    return {
+      estado: sDetail?.estado ?? 'normal',
+      repsMin,
+      repsMax,
+    };
+  });
+}
+
+function obtenerPesoBase(
+  parsed: ReturnType<typeof parsearEjercicioInfo>,
+  pesoCol: number | null | undefined
+): number | null {
+  const primera = parsed.detallesSets[0];
+  const raw = primera?.pesoD ?? (pesoCol != null ? String(pesoCol) : '');
+  if (!raw) return pesoCol ?? null;
+  const numero = Number(raw.replace(',', '.'));
+  return Number.isFinite(numero) ? numero : pesoCol ?? null;
+}
+
+function aplicarSeleccionAExistente(
+  ej: EjercicioInput,
+  sel: EjercicioSeleccionadoBiblioteca
+): EjercicioInput {
+  return {
+    ...ej,
+    nombre: sel.nombre,
+    esUnilateral: sel.esUnilateral ?? ej.esUnilateral,
+    grupoMuscular: sel.grupoMuscular,
+    equipo: sel.equipo,
+    gifUrl: sel.gifUrl,
+    // Un ejercicio distinto no hereda pesos ni repeticiones del anterior.
+    pesoBase: null,
+    repsMinBase: null,
+    repsMaxBase: null,
+    detallesBase: undefined,
+  };
+}
+
+function crearEjercicioSeleccionado(
+  sel: EjercicioSeleccionadoBiblioteca
+): EjercicioInput {
+  return {
+    id: Date.now().toString() + Math.random().toString(),
+    nombre: sel.nombre,
+    esUnilateral: sel.esUnilateral ?? false,
+    series: SERIES_POR_DEFECTO,
+    grupoMuscular: sel.grupoMuscular,
+    equipo: sel.equipo,
+    gifUrl: sel.gifUrl,
+  };
 }
 
 export default function GestionarRutinaModal({
@@ -275,60 +319,32 @@ export default function GestionarRutinaModal({
   const handleSeleccionEjercicioBiblioteca = (sel: EjercicioSeleccionadoBiblioteca) => {
     if (indiceEjercicioParaBiblioteca !== null) {
       setEjercicios((prev) =>
-        prev.map((ej, idx) => {
-          if (idx !== indiceEjercicioParaBiblioteca) return ej;
-          return {
-            ...ej,
-            nombre: sel.nombre,
-            grupoMuscular: sel.grupoMuscular,
-            equipo: sel.equipo,
-            gifUrl: sel.gifUrl,
-          };
-        })
+        prev.map((ej, idx) =>
+          idx === indiceEjercicioParaBiblioteca
+            ? aplicarSeleccionAExistente(ej, sel)
+            : ej
+        )
       );
-    } else {
-      setEjercicios((prev) => {
-        if (prev.length === 1 && !prev[0].nombre.trim()) {
-          return [
-            {
-              ...prev[0],
-              nombre: sel.nombre,
-              grupoMuscular: sel.grupoMuscular,
-              equipo: sel.equipo,
-              gifUrl: sel.gifUrl,
-            },
-          ];
-        }
-        return [
-          ...prev,
-          {
-            id: Date.now().toString() + Math.random().toString(),
-            nombre: sel.nombre,
-            esUnilateral: false,
-            series: [nuevaSerieVacia()],
-            grupoMuscular: sel.grupoMuscular,
-            equipo: sel.equipo,
-            gifUrl: sel.gifUrl,
-          },
-        ];
-      });
+      return;
     }
-  };
 
-  const alternarDetalleSerie = (sId: string) => {
-    setEjercicios((prev) =>
-      prev.map((ej) => ({
-        ...ej,
-        series: ej.series.map((s) =>
-          s.id === sId ? { ...s, expandido: !s.expandido } : s
-        ),
-      }))
-    );
+    setEjercicios((prev) => {
+      const indiceVacio = prev.findIndex((ej) => !ej.nombre.trim());
+      if (indiceVacio >= 0) {
+        return prev.map((ej, idx) =>
+          idx === indiceVacio ? aplicarSeleccionAExistente(ej, sel) : ej
+        );
+      }
+      return [...prev, crearEjercicioSeleccionado(sel)];
+    });
   };
 
   const alternarUnilateral = (ejIndex: number) => {
-    setEjercicios(
-      ejercicios.map((ej, i) => (i === ejIndex ? { ...ej, esUnilateral: !ej.esUnilateral } : ej))
+    vibrarBoton();
+    setEjercicios((prev) =>
+      prev.map((ej, i) =>
+        i === ejIndex ? { ...ej, esUnilateral: !ej.esUnilateral } : ej
+      )
     );
   };
 
@@ -344,52 +360,23 @@ export default function GestionarRutinaModal({
         setDiaSugerido(rutinaParaEditar.dia_sugerido ?? null);
         const ejsMapeados: EjercicioInput[] = (rutinaParaEditar.ejercicios_rutina || []).map((e) => {
           const parsed = parsearEjercicioInfo(e);
-          const numSeries = e.series || parsed.detallesSets.length || 1;
-
-          const seriesArray: SerieInput[] = Array.from({ length: numSeries }, (_, i) => {
-            const sDetail = parsed.detallesSets[i];
-            let pesoStr = sDetail?.pesoD || (e.peso ? e.peso.toString() : '');
-            let repsStr = sDetail?.repsD || (e.repeticiones ? e.repeticiones.toString() : '');
-            let rirStr = sDetail?.rir || '';
-            let notaStr = sDetail?.nota || '';
-
-            if (!sDetail?.pesoD && sDetail?.resumen) {
-              const matchK = sDetail.resumen.match(/(\d+(\.\d+)?)k/);
-              if (matchK) pesoStr = matchK[1];
-              const matchR = sDetail.resumen.match(/(\d+)r/);
-              if (matchR) repsStr = matchR[1];
-            }
-
-            const repsMinGuardadas = sDetail?.repsMin ?? (e as any).repsMin ?? (e.repeticiones || undefined);
-            const repsMaxGuardadas = sDetail?.repsMax ?? (e as any).repsMax ?? (e.repeticiones || undefined);
-            if (repsMinGuardadas && repsMaxGuardadas && repsMinGuardadas !== repsMaxGuardadas) {
-              repsStr = `${repsMinGuardadas}-${repsMaxGuardadas}`;
-            }
-
-            return {
-              id: i.toString() + Math.random().toString(),
-              peso: pesoStr,
-              reps: repsStr,
-              rir: rirStr,
-              nota: notaStr,
-              repsMin: repsMinGuardadas,
-              repsMax: repsMaxGuardadas,
-              repsParciales: sDetail?.repsParciales || 0,
-              esDropset: Boolean(sDetail?.esDropset),
-              expandido: false,
-            };
-          });
-
           const gifInfo = obtenerGifEjercicio(parsed.nombreLimpio);
+          const numSeries = Math.max(1, e.series || parsed.detallesSets.length || 1);
+          const detallesBase = construirDetallesBase(e, parsed, numSeries);
+          const rangoBase = detallesBase[0];
 
           return {
             id: e.id,
             nombre: parsed.nombreLimpio,
             esUnilateral: parsed.esUnilateral,
-            series: seriesArray,
+            series: numSeries,
             grupoMuscular: gifInfo.muscle,
             equipo: gifInfo.equipment,
             gifUrl: gifInfo.gifUrl,
+            pesoBase: obtenerPesoBase(parsed, e.peso),
+            repsMinBase: rangoBase?.repsMin ?? null,
+            repsMaxBase: rangoBase?.repsMax ?? null,
+            detallesBase,
           };
         });
 
@@ -405,59 +392,27 @@ export default function GestionarRutinaModal({
   }, [visible, rutinaParaEditar, planIdInicial]);
 
   const cambiarNombreEjercicio = (index: number, val: string) => {
-    setEjercicios(
-      ejercicios.map((ej, i) => (i === index ? { ...ej, nombre: val } : ej))
+    setEjercicios((prev) =>
+      prev.map((ej, i) => (i === index ? { ...ej, nombre: val } : ej))
     );
   };
 
   const agregarEjercicio = () => {
-    setEjercicios([...ejercicios, nuevoEjercicioVacio()]);
+    setEjercicios((prev) => [...prev, nuevoEjercicioVacio()]);
   };
 
   const quitarEjercicio = (index: number) => {
-    if (ejercicios.length === 1) return;
-    setEjercicios(ejercicios.filter((_, i) => i !== index));
+    vibrarBoton();
+    setEjercicios((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const agregarSerieAEjercicio = (ejIndex: number) => {
-    setEjercicios(
-      ejercicios.map((ej, i) => {
-        if (i !== ejIndex) return ej;
-        return {
-          ...ej,
-          series: [...ej.series, nuevaSerieVacia()],
-        };
-      })
-    );
-  };
-
-  const quitarSerieDeEjercicio = (ejIndex: number, sIndex: number) => {
-    setEjercicios(
-      ejercicios.map((ej, i) => {
-        if (i !== ejIndex) return ej;
-        if (ej.series.length === 1) return ej;
-        return {
-          ...ej,
-          series: ej.series.filter((_, sj) => sj !== sIndex),
-        };
-      })
-    );
-  };
-
-  const cambiarCampoSerie = (
-    ejIndex: number,
-    sIndex: number,
-    campo: keyof SerieInput,
-    val: string
-  ) => {
-    setEjercicios(
-      ejercicios.map((ej, i) => {
-        if (i !== ejIndex) return ej;
-        return {
-          ...ej,
-          series: ej.series.map((s, sj) => (sj === sIndex ? { ...s, [campo]: val } : s)),
-        };
-      })
+  const ajustarSeries = (ejIndex: number, delta: number) => {
+    const actual = ejercicios[ejIndex]?.series ?? SERIES_POR_DEFECTO;
+    const siguiente = Math.min(MAX_SERIES, Math.max(MIN_SERIES, actual + delta));
+    if (siguiente === actual) return;
+    vibrarBoton();
+    setEjercicios((prev) =>
+      prev.map((ej, i) => (i === ejIndex ? { ...ej, series: siguiente } : ej))
     );
   };
 
@@ -471,37 +426,24 @@ export default function GestionarRutinaModal({
       if (ejerciciosValidos.length === 0) throw new Error('Agrega al menos un ejercicio con nombre.');
 
       const payloadEjercicios = ejerciciosValidos.map((ej) => {
-        const primeraSerie = ej.series[0];
-        const numSeriesTotal = ej.series.length;
-        const rangoPrimero = primeraSerie?.reps?.trim()
-          ? parsearRangoRepeticiones(primeraSerie.reps)
-          : null;
-        if (primeraSerie?.reps?.trim() && !rangoPrimero) {
-          throw new Error('El rango de repeticiones debe estar entre 1 y 100 y el mínimo no puede superar al máximo. Ejemplo: 8-12.');
-        }
-        const repsPrimera = rangoPrimero?.repsMin ?? null;
-        const pesoPrimero = primeraSerie?.peso ? Number(primeraSerie.peso) : null;
-
-        const rangosSeries = ej.series.map((serie) => {
-          const rango = serie.reps.trim() ? parsearRangoRepeticiones(serie.reps) : null;
-          if (serie.reps.trim() && !rango) {
-            throw new Error('El rango de repeticiones debe estar entre 1 y 100 y el mínimo no puede superar al máximo. Ejemplo: 8-12.');
-          }
-          return rango;
-        });
+        const rangoBase: DetalleBase = {
+          estado: 'normal',
+          repsMin: ej.repsMinBase ?? null,
+          repsMax: ej.repsMaxBase ?? null,
+        };
+        const detalles = Array.from(
+          { length: ej.series },
+          (_, i) => ej.detallesBase?.[i] ?? rangoBase
+        );
 
         return {
           nombre: ej.nombre.trim(),
-          series: numSeriesTotal,
-          repeticiones: repsPrimera,
-          peso: pesoPrimero,
-          repsMin: rangoPrimero?.repsMin ?? null,
-          repsMax: rangoPrimero?.repsMax ?? null,
-          detalles_json: JSON.stringify(rangosSeries.map((rango) => ({
-            estado: 'normal',
-            repsMin: rango?.repsMin ?? null,
-            repsMax: rango?.repsMax ?? null,
-          }))),
+          series: ej.series,
+          repeticiones: ej.repsMinBase ?? null,
+          peso: ej.pesoBase ?? null,
+          repsMin: ej.repsMinBase ?? null,
+          repsMax: ej.repsMaxBase ?? null,
+          detalles_json: JSON.stringify(detalles),
         };
       });
 
@@ -530,10 +472,12 @@ export default function GestionarRutinaModal({
     );
   };
 
-  const totalSeries = ejercicios.reduce(
-    (total, ejercicio) => total + ejercicio.series.length,
+  const ejerciciosConNombre = ejercicios.filter((ej) => ej.nombre.trim().length > 0);
+  const totalSeries = ejerciciosConNombre.reduce(
+    (total, ejercicio) => total + ejercicio.series,
     0
   );
+  const hayEjercicioVacio = ejercicios.some((ej) => !ej.nombre.trim());
   const planActual = planesDisponibles.find((plan) => plan.id === planId) ?? null;
   const sheetMaxWidth = Math.min(contentMaxWidth, 760);
   const titleFontSize = isLandscape ? 26 : 24;
@@ -564,13 +508,14 @@ export default function GestionarRutinaModal({
           textOverflow: 'ellipsis',
         } as any)
       : undefined;
-  const headerMeta = rutinaParaEditar
-    ? `${ejercicios.length} ${
-        ejercicios.length === 1 ? 'ejercicio' : 'ejercicios'
-      } · ${totalSeries} ${totalSeries === 1 ? 'serie' : 'series'}${
-        planActual ? ` · ${planActual.nombre}` : ''
-      }`
-    : 'Estructura la sesión y guárdala en tu biblioteca.';
+  const headerMeta =
+    ejerciciosConNombre.length > 0
+      ? `${ejerciciosConNombre.length} ${
+          ejerciciosConNombre.length === 1 ? 'ejercicio' : 'ejercicios'
+        } · ${totalSeries} ${totalSeries === 1 ? 'serie' : 'series'}${
+          planActual ? ` · ${planActual.nombre}` : ''
+        }`
+      : null;
 
   return (
     <Modal
@@ -615,9 +560,7 @@ export default function GestionarRutinaModal({
               <View style={styles.headerCopy}>
                 <View style={styles.kickerRow}>
                   <View style={styles.kickerDot} />
-                  <Text style={styles.kicker}>
-                    {rutinaParaEditar ? 'Gestión de rutina' : 'Nueva rutina'}
-                  </Text>
+                  <Text style={styles.kicker}>Planificación</Text>
                 </View>
 
                 <View
@@ -641,9 +584,11 @@ export default function GestionarRutinaModal({
                   />
                 </View>
 
-                <Text style={styles.headerMeta} numberOfLines={1}>
-                  {headerMeta}
-                </Text>
+                {headerMeta ? (
+                  <Text style={styles.headerMeta} numberOfLines={1}>
+                    {headerMeta}
+                  </Text>
+                ) : null}
               </View>
 
               <View style={styles.headerActions}>
@@ -705,13 +650,10 @@ export default function GestionarRutinaModal({
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
-              <SectionHeading index="01" title="Identidad" meta="Contexto" />
+              <SectionHeading index="01" title="Identidad" />
 
               <View style={styles.field}>
-                <View style={styles.labelRow}>
-                  <Text style={styles.label}>Nombre de la rutina</Text>
-                  <Text style={styles.fieldHint}>Obligatorio</Text>
-                </View>
+                <Text style={styles.label}>Nombre de la rutina</Text>
                 <RutinaTextInput
                   placeholder="Ej. Upper-A, Torso Hipertrofia, Leg Day"
                   value={nombreRutina}
@@ -730,10 +672,7 @@ export default function GestionarRutinaModal({
               <View style={styles.fieldPair}>
                 {planesDisponibles.length > 0 ? (
                   <View style={styles.field}>
-                    <View style={styles.labelRow}>
-                      <Text style={styles.label}>Plan</Text>
-                      <Text style={styles.fieldHint}>Opcional</Text>
-                    </View>
+                    <Text style={styles.label}>Plan</Text>
 
                     <ScrollView
                       horizontal
@@ -874,333 +813,24 @@ export default function GestionarRutinaModal({
                       >
                         <Text style={styles.clearLink}>Quitar</Text>
                       </Pressable>
-                    ) : (
-                      <Text style={styles.fieldHint}>Opcional</Text>
-                    )}
+                    ) : null}
                   </View>
 
                   <SelectorDias value={diaSugerido} onChange={setDiaSugerido} />
-
-                  <Text style={styles.helperText}>
-                    {diaSugerido !== null
-                      ? `Sugerida para cada ${DIAS_SEMANA_NOMBRES[
-                          diaSugerido
-                        ].toLowerCase()}.`
-                      : 'Sin día fijo: podrás asignarla a cualquier fecha.'}
-                  </Text>
                 </View>
               </View>
 
               <View style={styles.sectionDivider} />
 
-              <SectionHeading
-                index="02"
-                title="Ejercicios"
-                meta={`${ejercicios.length} ${
-                  ejercicios.length === 1 ? 'bloque' : 'bloques'
-                }`}
-              />
+              <SectionHeading index="02" title="Ejercicios" />
 
               {ejercicios.map((ej, ejIdx) => {
                 const gifInfo = obtenerGifEjercicio(ej.nombre);
+                const gifUri = ej.gifUrl || gifInfo.gifUrl;
 
-                return (
-                  <View key={ej.id} style={styles.exerciseCard}>
-                    <View style={styles.exerciseHeader}>
-                      <View style={styles.exerciseIndexBadge}>
-                        <Text style={styles.exerciseIndexText}>
-                          {String(ejIdx + 1).padStart(2, '0')}
-                        </Text>
-                      </View>
-
-                      <View style={styles.exerciseHeaderCopy}>
-                        <RutinaTextInput
-                          placeholder="Nombre del ejercicio"
-                          value={ej.nombre}
-                          onChangeText={(val) =>
-                            cambiarNombreEjercicio(ejIdx, val)
-                          }
-                          inputMode="text"
-                          keyboardType="default"
-                          autoCapitalize="words"
-                          autoCorrect={false}
-                          returnKeyType="done"
-                          enterKeyHint="done"
-                          style={styles.exerciseNameInput}
-                          accessibilityLabel={`Nombre del ejercicio ${ejIdx + 1}`}
-                        />
-
-                        <View style={styles.exerciseMetaRow}>
-                          <Pressable
-                            onPress={() => {
-                              vibrarBoton();
-                              alternarUnilateral(ejIdx);
-                            }}
-                            style={({ pressed }) => [
-                              styles.unilateralChip,
-                              ej.esUnilateral && styles.unilateralChipActive,
-                              pressed && styles.unilateralChipPressed,
-                            ]}
-                            accessibilityRole="button"
-                            accessibilityState={{ selected: ej.esUnilateral }}
-                            accessibilityLabel="Alternar ejercicio unilateral"
-                          >
-                            <Ionicons
-                              name={
-                                ej.esUnilateral
-                                  ? 'hand-left-outline'
-                                  : 'body-outline'
-                              }
-                              size={11}
-                              color={ej.esUnilateral ? noir.mint : noir.muted}
-                            />
-                            <Text
-                              style={[
-                                styles.unilateralText,
-                                ej.esUnilateral && styles.unilateralTextActive,
-                              ]}
-                            >
-                              {ej.esUnilateral ? 'D/I' : 'Bilateral'}
-                            </Text>
-                          </Pressable>
-
-                          <View style={styles.seriesPill}>
-                            <Ionicons
-                              name="stopwatch-outline"
-                              size={11}
-                              color={noir.muted2}
-                            />
-                            <Text style={styles.seriesPillText}>
-                              {ej.series.length} serie
-                              {ej.series.length !== 1 ? 's' : ''}
-                            </Text>
-                          </View>
-
-                          {ejercicios.length > 1 ? (
-                            <Pressable
-                              onPress={() => quitarEjercicio(ejIdx)}
-                              style={({ pressed }) => [
-                                styles.exerciseRemove,
-                                pressed && styles.pressedSoft,
-                              ]}
-                              hitSlop={6}
-                              accessibilityRole="button"
-                              accessibilityLabel="Quitar ejercicio"
-                            >
-                              <Ionicons
-                                name="trash-outline"
-                                size={13}
-                                color={DANGER}
-                              />
-                            </Pressable>
-                          ) : null}
-                        </View>
-                      </View>
-
-                      {ej.gifUrl || gifInfo.gifUrl ? (
-                        <View style={styles.swapGifWrap}>
-                          <Pressable
-                            onPress={() => abrirBibliotecaParaEjercicio(ejIdx)}
-                            style={({ pressed }) => [
-                              styles.swapButton,
-                              pressed && styles.pressedSoft,
-                            ]}
-                            hitSlop={4}
-                            accessibilityRole="button"
-                            accessibilityLabel="Cambiar ejercicio"
-                          >
-                            <Ionicons
-                              name="swap-horizontal"
-                              size={14}
-                              color={noir.platinum}
-                            />
-                            <Text style={styles.swapText}>Cambiar</Text>
-                          </Pressable>
-                          <View style={styles.gifBox}>
-                            <EjercicioGif
-                              uri={ej.gifUrl || gifInfo.gifUrl}
-                              style={styles.gifPreview}
-                              contentFit="contain"
-                              animated={false}
-                            />
-                          </View>
-                        </View>
-                      ) : null}
-
-                      {!ej.gifUrl && !gifInfo.gifUrl && ej.nombre.trim().length > 0 ? (
-                        <Pressable
-                          onPress={() => abrirBibliotecaParaEjercicio(ejIdx)}
-                          style={({ pressed }) => [
-                            styles.libraryInline,
-                            pressed && styles.pressedSoft,
-                          ]}
-                          accessibilityRole="button"
-                          accessibilityLabel="Seleccionar ejercicio de la biblioteca"
-                        >
-                          <View style={styles.libraryOrb}>
-                            <Ionicons
-                              name="barbell"
-                              size={17}
-                              color={noir.pearl}
-                            />
-                          </View>
-                          <View style={{ flex: 1, minWidth: 0 }}>
-                            <Text style={styles.libraryInlineTitle}>
-                              Seleccionar de la biblioteca
-                            </Text>
-                            <Text
-                              style={styles.libraryInlineSub}
-                              numberOfLines={1}
-                            >
-                              1.300+ ejercicios con técnica y GIF
-                            </Text>
-                          </View>
-                          <Ionicons
-                            name="chevron-forward"
-                            size={15}
-                            color={noir.muted2}
-                          />
-                        </Pressable>
-                      ) : null}
-                    </View>
-
-                    {ej.nombre.trim().length > 0 ? (
-                      <View style={styles.seriesPanel}>
-                        <View style={styles.seriesHeaderRow}>
-                          <Text style={styles.seriesHeaderLabel}>
-                            KG
-                          </Text>
-                          <Text style={styles.seriesHeaderLabel}>
-                            REPS
-                          </Text>
-                          <View style={{ width: 44 }} />
-                        </View>
-
-                        {ej.series.map((s, sIdx) => {
-                          const notaAbierta = Boolean(s.expandido || s.nota?.trim());
-
-                          return (
-                            <View key={s.id} style={styles.seriesRowBlock}>
-                              <View style={styles.seriesRow}>
-                                <SerieCell
-                                  placeholder="100"
-                                  keyboardType="decimal-pad"
-                                  inputMode="decimal"
-                                  returnKeyType="next"
-                                  enterKeyHint="next"
-                                  autoCorrect={false}
-                                  selectTextOnFocus
-                                  value={s.peso}
-                                  onChangeText={(val) =>
-                                    cambiarCampoSerie(ejIdx, sIdx, 'peso', val)
-                                  }
-                                  style={{ flex: 1.2 }}
-                                />
-
-                                <SerieCell
-                                  placeholder="10"
-                                  keyboardType="number-pad"
-                                  inputMode="numeric"
-                                  returnKeyType="next"
-                                  enterKeyHint="next"
-                                  autoCorrect={false}
-                                  selectTextOnFocus
-                                  value={s.reps}
-                                  onChangeText={(val) =>
-                                    cambiarCampoSerie(ejIdx, sIdx, 'reps', val)
-                                  }
-                                  style={{ flex: 1.2 }}
-                                />
-
-                                <Pressable
-                                  onPress={() => alternarDetalleSerie(s.id)}
-                                  hitSlop={6}
-                                  style={[
-                                    styles.detailToggle,
-                                    s.expandido && styles.detailToggleActive,
-                                  ]}
-                                  accessibilityRole="button"
-                                  accessibilityLabel="Ver detalles de la serie"
-                                >
-                                  <Ionicons
-                                    name={s.expandido ? 'chevron-up' : 'chevron-down'}
-                                    size={13}
-                                    color={s.expandido ? noir.info : noir.muted2}
-                                  />
-                                </Pressable>
-
-                                <Pressable
-                                  onPress={() =>
-                                    quitarSerieDeEjercicio(ejIdx, sIdx)
-                                  }
-                                  disabled={ej.series.length === 1}
-                                  style={[
-                                    styles.removeSerie,
-                                    ej.series.length === 1 && { opacity: 0.22 },
-                                  ]}
-                                  hitSlop={6}
-                                  accessibilityRole="button"
-                                  accessibilityLabel="Quitar serie"
-                                >
-                                  <Ionicons
-                                    name="close"
-                                    size={13}
-                                    color={noir.muted2}
-                                  />
-                                </Pressable>
-                              </View>
-
-                              {notaAbierta ? (
-                                <View style={styles.detailRow}>
-                                  <View style={styles.detailLabel}>
-                                    {s.expandido ? 'Detalles' : 'Nota'}
-                                  </View>
-                                  <SerieCell
-                                    placeholder={
-                                      s.expandido
-                                        ? 'RIR · Nota · Peso/Reps otro brazo'
-                                        : 'Nota de la serie (fallo, técnica…)'
-                                    }
-                                    keyboardType="default"
-                                    inputMode="text"
-                                    autoCapitalize="sentences"
-                                    returnKeyType="done"
-                                    enterKeyHint="done"
-                                    autoCorrect={false}
-                                    selectTextOnFocus
-                                    value={
-                                      s.expandido && s.pesoI !== undefined
-                                        ? `${s.pesoI}k ${s.repsI || ''}r · RIR ${s.rir || ''} · ${s.nota || ''}`.trim()
-                                        : s.nota || ''
-                                    }
-                                    onChangeText={(val) =>
-                                      cambiarCampoSerie(ejIdx, sIdx, 'nota', val)
-                                    }
-                                    style={[
-                                      styles.serieNote,
-                                      styles.detailInput,
-                                    ]}
-                                  />
-                                </View>
-                              ) : null}
-                            </View>
-                          );
-                        })}
-
-                        <Pressable
-                          onPress={() => agregarSerieAEjercicio(ejIdx)}
-                          style={({ pressed }) => [
-                            styles.addSerieButton,
-                            pressed && { opacity: 0.8 },
-                          ]}
-                          accessibilityRole="button"
-                          accessibilityLabel="Añadir serie"
-                        >
-                          <Ionicons name="add" size={14} color={noir.platinum} />
-                          <Text style={styles.addSerieText}>Añadir serie</Text>
-                        </Pressable>
-                      </View>
-                    ) : (
+                if (!ej.nombre.trim()) {
+                  return (
+                    <View key={ej.id} style={styles.exerciseCard}>
                       <View style={styles.emptyExercise}>
                         <Pressable
                           onPress={() => abrirBibliotecaParaEjercicio(ejIdx)}
@@ -1209,39 +839,21 @@ export default function GestionarRutinaModal({
                             pressed && styles.pressedSoft,
                           ]}
                           accessibilityRole="button"
-                          accessibilityLabel="Seleccionar ejercicio de la biblioteca"
+                          accessibilityLabel={`Elegir ejercicio ${ejIdx + 1} de la biblioteca`}
                         >
                           <View style={styles.libraryOrb}>
-                            <Ionicons
-                              name="barbell"
-                              size={17}
-                              color={noir.pearl}
-                            />
+                            <Ionicons name="barbell" size={17} color={noir.pearl} />
                           </View>
-                          <View style={{ flex: 1, minWidth: 0 }}>
-                            <Text style={styles.libraryInlineTitle}>
-                              Seleccionar de la biblioteca
-                            </Text>
-                            <Text
-                              style={styles.libraryInlineSub}
-                              numberOfLines={1}
-                            >
-                              1.300+ ejercicios con técnica y GIF
-                            </Text>
-                          </View>
-                          <Ionicons
-                            name="chevron-forward"
-                            size={15}
-                            color={noir.muted2}
-                          />
+                          <Text style={styles.libraryInlineTitle}>
+                            Elegir de la biblioteca
+                          </Text>
+                          <Ionicons name="chevron-forward" size={15} color={noir.muted2} />
                         </Pressable>
 
                         <RutinaTextInput
                           placeholder="O escribe un nombre manual…"
                           value={ej.nombre}
-                          onChangeText={(val) =>
-                            cambiarNombreEjercicio(ejIdx, val)
-                          }
+                          onChangeText={(val) => cambiarNombreEjercicio(ejIdx, val)}
                           inputMode="text"
                           keyboardType="default"
                           autoCapitalize="words"
@@ -1252,51 +864,168 @@ export default function GestionarRutinaModal({
                           accessibilityLabel={`Nombre manual del ejercicio ${ejIdx + 1}`}
                         />
                       </View>
-                    )}
+                    </View>
+                  );
+                }
+
+                return (
+                  <View key={ej.id} style={styles.exerciseCard}>
+                    <View style={styles.exerciseHeader}>
+                      <RutinaTextInput
+                        placeholder="Nombre del ejercicio"
+                        value={ej.nombre}
+                        onChangeText={(val) => cambiarNombreEjercicio(ejIdx, val)}
+                        inputMode="text"
+                        keyboardType="default"
+                        autoCapitalize="words"
+                        autoCorrect={false}
+                        returnKeyType="done"
+                        enterKeyHint="done"
+                        style={styles.exerciseNameInput}
+                        accessibilityLabel={`Nombre del ejercicio ${ejIdx + 1}`}
+                      />
+
+                      {gifUri ? (
+                        <Pressable
+                          onPress={() => abrirBibliotecaParaEjercicio(ejIdx)}
+                          style={({ pressed }) => [
+                            styles.gifBox,
+                            pressed && styles.pressedSoft,
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityLabel="Cambiar ejercicio"
+                        >
+                          <EjercicioGif
+                            uri={gifUri}
+                            style={styles.gifPreview}
+                            contentFit="contain"
+                            animated={false}
+                          />
+                        </Pressable>
+                      ) : null}
+                    </View>
+
+                    <View style={styles.exerciseFooterRow}>
+                      <View style={styles.exerciseControls}>
+                        <Pressable
+                          onPress={() => alternarUnilateral(ejIdx)}
+                          style={({ pressed }) => [
+                            styles.unilateralChip,
+                            ej.esUnilateral && styles.unilateralChipActive,
+                            pressed && styles.unilateralChipPressed,
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: ej.esUnilateral }}
+                          accessibilityLabel="Alternar ejercicio unilateral"
+                        >
+                          <Ionicons
+                            name={ej.esUnilateral ? 'hand-left-outline' : 'body-outline'}
+                            size={12}
+                            color={ej.esUnilateral ? noir.mint : noir.muted}
+                          />
+                          <Text
+                            style={[
+                              styles.unilateralText,
+                              ej.esUnilateral && styles.unilateralTextActive,
+                            ]}
+                          >
+                            {ej.esUnilateral ? 'D/I' : 'Bilateral'}
+                          </Text>
+                        </Pressable>
+
+                        <Pressable
+                          onPress={() => abrirBibliotecaParaEjercicio(ejIdx)}
+                          style={({ pressed }) => [
+                            styles.iconButton,
+                            pressed && styles.pressedSoft,
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityLabel="Cambiar ejercicio"
+                        >
+                          <Ionicons name="swap-horizontal" size={15} color={noir.platinum} />
+                        </Pressable>
+
+                        <Pressable
+                          onPress={() => quitarEjercicio(ejIdx)}
+                          style={({ pressed }) => [
+                            styles.exerciseRemove,
+                            pressed && styles.pressedSoft,
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityLabel="Quitar ejercicio"
+                        >
+                          <Ionicons name="trash-outline" size={14} color={DANGER} />
+                        </Pressable>
+                      </View>
+
+                      <View style={styles.seriesStepperWrap}>
+                        <Text style={styles.seriesStepperLabel}>Series</Text>
+                        <View style={styles.seriesStepper}>
+                          <Pressable
+                            onPress={() => ajustarSeries(ejIdx, -1)}
+                            disabled={ej.series <= MIN_SERIES}
+                            style={({ pressed }) => [
+                              styles.seriesStepperButton,
+                              ej.series <= MIN_SERIES &&
+                                styles.seriesStepperButtonDisabled,
+                              pressed && styles.pressedSoft,
+                            ]}
+                            hitSlop={4}
+                            accessibilityRole="button"
+                            accessibilityLabel="Quitar una serie"
+                          >
+                            <Ionicons name="remove" size={16} color={noir.platinum} />
+                          </Pressable>
+
+                          <Text style={styles.seriesStepperValue}>{ej.series}</Text>
+
+                          <Pressable
+                            onPress={() => ajustarSeries(ejIdx, 1)}
+                            disabled={ej.series >= MAX_SERIES}
+                            style={({ pressed }) => [
+                              styles.seriesStepperButton,
+                              ej.series >= MAX_SERIES &&
+                                styles.seriesStepperButtonDisabled,
+                              pressed && styles.pressedSoft,
+                            ]}
+                            hitSlop={4}
+                            accessibilityRole="button"
+                            accessibilityLabel="Añadir una serie"
+                          >
+                            <Ionicons name="add" size={16} color={noir.platinum} />
+                          </Pressable>
+                        </View>
+                      </View>
+                    </View>
                   </View>
                 );
               })}
 
-              <View style={styles.addExerciseArea}>
-                <BotonYoungNewt
-                  title="Añadir desde la biblioteca"
-                  fullWidth
-                  onPress={abrirBibliotecaNuevo}
-                />
-
-                <Pressable
-                  onPress={agregarEjercicio}
-                  style={({ pressed }) => [
-                    styles.addManualButton,
-                    pressed && styles.pressedSoft,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Añadir ejercicio manual"
-                >
-                  <Ionicons
-                    name="create-outline"
-                    size={14}
-                    color={noir.muted}
+              {!hayEjercicioVacio ? (
+                <View style={styles.addExerciseArea}>
+                  <BotonYoungNewt
+                    title="Añadir desde la biblioteca"
+                    fullWidth
+                    onPress={abrirBibliotecaNuevo}
                   />
-                  <Text style={styles.addManualText}>
-                    Añadir ejercicio manual
-                  </Text>
-                </Pressable>
-              </View>
+
+                  <Pressable
+                    onPress={agregarEjercicio}
+                    style={({ pressed }) => [
+                      styles.addManualButton,
+                      pressed && styles.pressedSoft,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Añadir ejercicio manual"
+                  >
+                    <Ionicons name="create-outline" size={14} color={noir.muted} />
+                    <Text style={styles.addManualText}>Añadir ejercicio manual</Text>
+                  </Pressable>
+                </View>
+              ) : null}
             </ScrollView>
 
             <View style={styles.footer}>
-              <View style={styles.footerMetaRow}>
-                <View style={styles.footerDot} />
-                <Text style={styles.footerMeta} numberOfLines={1}>
-                  {guardando
-                    ? 'Sincronizando con tu biblioteca…'
-                    : rutinaParaEditar
-                      ? 'Los cambios se sincronizan con tu semana.'
-                      : 'Disponible para asignar a cualquier día.'}
-                </Text>
-              </View>
-
               <BotonMetalLiquido
                 titulo={
                   guardando
