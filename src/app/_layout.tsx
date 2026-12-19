@@ -19,6 +19,7 @@ import { inicializarCuentas } from '../servicios/cuentas';
 
 import ConfirmModalGlobal from '../componentes/modales/ConfirmModalGlobal';
 import { RutiniaLogo } from '../componentes/comunes/RutiniaLogo';
+import LimiteErrores from '../componentes/comunes/LimiteErrores';
 
 import { StatusBar } from 'expo-status-bar';
 
@@ -45,7 +46,7 @@ export default function RootLayout() {
     };
   }, []);
 
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontsError] = useFonts({
     Outfit_400Regular,
     Outfit_500Medium,
     Outfit_600SemiBold,
@@ -98,7 +99,7 @@ export default function RootLayout() {
     }
   }, []);
 
-  if (!fontsLoaded || !cuentasListas) {
+  if ((!fontsLoaded && !fontsError) || !cuentasListas) {
     return (
       <View style={{ flex: 1, width: '100%', height: '100%', backgroundColor: colores.fondo, justifyContent: 'center', alignItems: 'center' }}>
         <RutiniaLogo size={84} />
@@ -109,11 +110,13 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider style={{ flex: 1, backgroundColor: '#080A0F' }}>
       <View style={{ flex: 1, width: '100%', height: '100%', backgroundColor: '#080A0F', overflow: 'hidden' }}>
+        <LimiteErrores>
         <StatusBar style="light" />
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#080A0F' } }}>
           <Stack.Screen name="(tabs)" />
         </Stack>
         <ConfirmModalGlobal />
+        </LimiteErrores>
       </View>
     </SafeAreaProvider>
   );

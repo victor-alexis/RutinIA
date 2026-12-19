@@ -1,6 +1,12 @@
 type DataChangeListener = () => void;
 
 const listeners = new Set<DataChangeListener>();
+let revisionDatos = 0;
+let avisoPendiente: ReturnType<typeof setTimeout> | null = null;
+
+export function obtenerRevisionDatos(): number {
+  return revisionDatos;
+}
 
 /**
  * Permite a cualquier pantalla o componente suscribirse a cambios globales
@@ -15,14 +21,19 @@ export function subscribirCambioDatos(fn: DataChangeListener): () => void {
 
 /**
  * Notifica a todos los escuchas que los datos de entrenamiento o rutinas
- * han cambiado, forzando una recarga instantánea en 0 ms.
+ * han cambiado. Agrupa notificaciones consecutivas para evitar recargas en cascada.
  */
 export function emitirCambioDatos(): void {
-  for (const fn of listeners) {
-    try {
-      fn();
-    } catch (err) {
-      console.warn('Error en listener de cambio de datos:', err);
+  revisionDatos += 1;
+  if (avisoPendiente) clearTimeout(avisoPendiente);
+  avisoPendiente = setTimeout(() => {
+    avisoPendiente = null;
+    for (const fn of listeners) {
+      try {
+        fn();
+      } catch (err) {
+        console.warn('Error en listener de cambio de datos:', err);
+      }
     }
-  }
+  }, 80);
 }

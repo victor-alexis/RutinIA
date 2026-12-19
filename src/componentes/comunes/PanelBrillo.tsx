@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
-  LayoutChangeEvent,
   Platform,
   StyleProp,
   StyleSheet,
@@ -8,13 +7,6 @@ import {
   ViewStyle,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import {
-  Box,
-  BoxShadow,
-  Canvas,
-  rect,
-  rrect,
-} from '@shopify/react-native-skia';
 import { noir } from '../../constantes/colores';
 
 type Props = {
@@ -31,7 +23,7 @@ type Props = {
  *
  * Se extrajo del home para que cualquier sección nueva (Notas, y las que
  * vengan después) herede exactamente la misma profundidad, borde y filo de
- * luz. En web usa box-shadow; en nativo dibuja el glow con Skia.
+ * luz. El brillo nativo usa un degradado ligero para evitar un lienzo por tarjeta.
  */
 function PanelBrillo({
   children,
@@ -39,19 +31,10 @@ function PanelBrillo({
   radius = 20,
   hairlineInset = 14,
 }: Props) {
-  const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
   const isWeb = Platform.OS === 'web';
-
-  const handleLayout = (event: LayoutChangeEvent) => {
-    const { width, height } = event.nativeEvent.layout;
-    if (width > 0 && height > 0) {
-      setDimensions({ width, height });
-    }
-  };
 
   return (
     <View
-      onLayout={handleLayout}
       style={[
         styles.base,
         { borderRadius: radius },
@@ -59,31 +42,12 @@ function PanelBrillo({
         style,
       ]}
     >
-      {!isWeb && dimensions.width > 0 && dimensions.height > 0 && (
-        <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-          <Box
-            box={rrect(
-              rect(0, 0, dimensions.width, dimensions.height),
-              radius,
-              radius
-            )}
-            color="rgb(15, 15, 15)"
-          >
-            <BoxShadow
-              dx={0}
-              dy={0}
-              blur={28}
-              color="rgba(226, 239, 255, 0.52)"
-            />
-            <BoxShadow
-              dx={0}
-              dy={0}
-              blur={50}
-              color="rgba(226, 239, 255, 0.24)"
-              inner
-            />
-          </Box>
-        </Canvas>
+      {!isWeb && (
+        <LinearGradient
+          pointerEvents="none"
+          colors={['rgba(226,239,255,0.07)', 'transparent', 'rgba(226,239,255,0.03)']}
+          style={StyleSheet.absoluteFill}
+        />
       )}
 
       <LinearGradient

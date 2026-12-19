@@ -2,6 +2,7 @@ import 'react-native-url-polyfill/auto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
+import { fetchConLimite } from '../utilidades/red';
 
 // Las credenciales se leen SIEMPRE de variables de entorno (.env).
 // Nunca usar la service_role key en el cliente: va en el .env que no se sube a git,
@@ -80,6 +81,7 @@ const customStorage =
     : AsyncStorage;
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  global: { fetch: fetchConLimite },
   auth: {
     storage: customStorage,
     autoRefreshToken: true,

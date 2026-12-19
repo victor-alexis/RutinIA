@@ -269,7 +269,11 @@ function crearEjercicioSeleccionado(
   };
 }
 
-export default function GestionarRutinaModal({
+export default function GestionarRutinaModal(props: Props) {
+  return props.visible ? <ContenidoGestionarRutina {...props} /> : null;
+}
+
+function ContenidoGestionarRutina({
   visible,
   rutinaParaEditar,
   planIdInicial,
@@ -284,6 +288,7 @@ export default function GestionarRutinaModal({
   const [planesDisponibles, setPlanesDisponibles] = useState<PlanEntrenamiento[]>([]);
   const [ejercicios, setEjercicios] = useState<EjercicioInput[]>([nuevoEjercicioVacio()]);
   const [guardando, setGuardando] = useState(false);
+  const guardadoEnCurso = useRef(false);
 
   // Modal selector de biblioteca de ejercicios
   const [modalBibliotecaVisible, setModalBibliotecaVisible] = useState(false);
@@ -291,6 +296,9 @@ export default function GestionarRutinaModal({
   const selectorAtrasRef = useRef<(() => void) | null>(null);
   const selectorCierreRecienteRef = useRef(false);
   const selectorCierreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (selectorCierreTimerRef.current) clearTimeout(selectorCierreTimerRef.current);
+  }, []);
   const SELECTOR_CLOSE_GUARD_MS = 500;
   const selectorRecienCerrado = () => selectorCierreRecienteRef.current;
 
@@ -361,7 +369,10 @@ export default function GestionarRutinaModal({
         const ejsMapeados: EjercicioInput[] = (rutinaParaEditar.ejercicios_rutina || []).map((e) => {
           const parsed = parsearEjercicioInfo(e);
           const gifInfo = obtenerGifEjercicio(parsed.nombreLimpio);
-          const numSeries = Math.max(1, e.series || parsed.detallesSets.length || 1);
+          const seriesOriginales = Number(e.series || parsed.detallesSets.length || 1);
+          const numSeries = Number.isFinite(seriesOriginales)
+            ? Math.min(MAX_SERIES, Math.max(1, Math.floor(seriesOriginales)))
+            : SERIES_POR_DEFECTO;
           const detallesBase = construirDetallesBase(e, parsed, numSeries);
           const rangoBase = detallesBase[0];
 
@@ -417,7 +428,8 @@ export default function GestionarRutinaModal({
   };
 
   const guardar = () => {
-    if (guardando || selectorRecienCerrado()) return;
+    if (guardadoEnCurso.current || selectorRecienCerrado()) return;
+    guardadoEnCurso.current = true;
     setGuardando(true);
     void seguro(async () => {
       if (!nombreRutina.trim()) throw new Error('Ingresa un nombre para la rutina.');
@@ -456,7 +468,10 @@ export default function GestionarRutinaModal({
       onGuardado();
       onClose();
       mostrarMensaje('Éxito', rutinaParaEditar ? 'Rutina actualizada correctamente.' : 'Rutina guardada correctamente.');
-    }).finally(() => setGuardando(false));
+    }).finally(() => {
+      guardadoEnCurso.current = false;
+      setGuardando(false);
+    });
   };
 
   const borrarRutinaCompleta = () => {
@@ -524,7 +539,7 @@ export default function GestionarRutinaModal({
       transparent
       statusBarTranslucent
       onRequestClose={() => {
-        if (selectorRecienCerrado()) return;
+        if (guardadoEnCurso.current || selectorRecienCerrado()) return;
         if (modalBibliotecaVisible) {
           if (selectorAtrasRef.current) {
             selectorAtrasRef.current();
@@ -609,7 +624,7 @@ export default function GestionarRutinaModal({
 
                 <Pressable
                   onPress={() => {
-                    if (selectorRecienCerrado()) return;
+                    if (guardadoEnCurso.current || selectorRecienCerrado()) return;
                     onClose();
                   }}
                   style={({ pressed }) => [
@@ -628,6 +643,7 @@ export default function GestionarRutinaModal({
             {rutinaParaEditar && onProgramarSemana ? (
               <Pressable
                 onPress={() => {
+                  if (guardadoEnCurso.current) return;
                   onClose();
                   onProgramarSemana(rutinaParaEditar);
                 }}
@@ -825,8 +841,8 @@ export default function GestionarRutinaModal({
               <SectionHeading index="02" title="Ejercicios" />
 
               {ejercicios.map((ej, ejIdx) => {
-                const gifInfo = obtenerGifEjercicio(ej.nombre);
-                const gifUri = ej.gifUrl || gifInfo.gifUrl;
+                // Buscar en el catálogo al seleccionar o cargar, nunca en cada pulsación.
+                const gifUri = ej.gifUrl;
 
                 if (!ej.nombre.trim()) {
                   return (

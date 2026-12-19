@@ -115,6 +115,7 @@ export async function crearRutina(
           series: e.series,
           repeticiones: e.repsMin ?? e.repeticiones,
           peso: e.peso,
+          detalles_json: e.detalles_json || null,
           rutina_id: rutina.id,
           orden: i,
         };
@@ -128,6 +129,13 @@ export async function crearRutina(
         .select();
 
       if (ejsError) {
+        // La rutina recién creada aún no tiene un resultado válido.
+        try {
+          const { error: errorRollback } = await supabase.from('rutinas').delete().eq('id', rutina.id);
+          if (errorRollback) console.warn('No se pudo revertir la rutina incompleta:', errorRollback.message);
+        } catch {
+          console.warn('No se pudo confirmar la reversión de la rutina incompleta.');
+        }
         throw new Error(`Error Supabase al insertar ejercicios: ${ejsError.message} (Código: ${ejsError.code})`);
       }
       ejerciciosCreados = ejsData ?? [];
@@ -145,31 +153,7 @@ export async function crearRutina(
     return rutinaCompleta;
   } catch (err: any) {
     console.warn('Error creando rutina:', err?.message ?? err);
-    // Si la excepción proviene de una respuesta de error de Supabase, re-lanzar para informar al usuario
-    if (err?.message?.includes('Supabase') || err?.message?.includes('Código')) {
-      throw err;
-    }
-
-    // Fallback offline solo para fallos de red sin conexión
-    const rutinaId = `local_${Date.now()}`;
-    const nuevaRutinaLocal: Rutina = {
-      id: rutinaId,
-      nombre,
-      creado_en: new Date().toISOString(),
-      ejercicios_rutina: ejercicios.map((e, i) => ({
-        id: `${rutinaId}_${i}`,
-        rutina_id: rutinaId,
-        nombre: e.nombre,
-        series: e.series,
-        repeticiones: e.repsMin ?? e.repeticiones,
-        peso: e.peso,
-        orden: i,
-      })),
-    };
-    const rutinasExistentes = (await obtenerCacheLocal<Rutina[]>('rutinas')) || [];
-    await guardarCacheLocal('rutinas', [nuevaRutinaLocal, ...rutinasExistentes]);
-    emitirCambioDatos();
-    return nuevaRutinaLocal;
+    throw err;
   }
 }
 
@@ -263,34 +247,25 @@ async function sincronizarRutinaConRegistrosYActiva(
     const usuarioId = await getUsuarioId();
 
     // 1. En Supabase: buscar registros no completados que usen esta rutina
-    let regsIncompletos: { id: string; fecha: string; rutina_id: string | null }[] = [];
+    let regsIncompletos: { id: string; fecha: string; rutina_id: string | null; ejercicios_registro: { id: string; nombre: string; completado: boolean }[] }[] = [];
     if (!rutinaId.startsWith('local_')) {
       try {
-        const { data, error } = await supabase
-          .from('registros_entrenamiento')
-          .select('id, fecha, rutina_id')
-          .eq('rutina_id', rutinaId)
-          .eq('completado', false);
+        const { data, error } = await filtrarPorPropietario(
+          supabase.from('registros_entrenamiento')
+            .select('id, fecha, rutina_id, ejercicios_registro(id, nombre, completado)'),
+          usuarioId
+        ).eq('rutina_id', rutinaId).eq('completado', false);
 
         if (!error && data) {
-          regsIncompletos = data.filter((reg) => reg.id !== registroIdExcluir);
+          regsIncompletos = data.filter((reg) => reg.id !== registroIdExcluir &&
+            !(reg.ejercicios_registro || []).some((e: { nombre: string; completado: boolean }) =>
+              e.completado && !e.nombre.startsWith('📌')
+            )
+          );
         }
 
-        for (const reg of regsIncompletos) {
-          // Actualizar nombre de rutina en el registro si cambió
-          await supabase
-            .from('registros_entrenamiento')
-            .update({ rutina_nombre: nuevoNombre })
-            .eq('id', reg.id);
-
-          // Eliminar ejercicios previos que no sean notas/observaciones (📌)
-          await supabase
-            .from('ejercicios_registro')
-            .delete()
-            .eq('registro_id', reg.id)
-            .not('nombre', 'ilike', '📌%');
-
-          // Insertar la nueva lista de ejercicios sincronizada
+        const sincronizarRegistro = async (reg: typeof regsIncompletos[number]) => {
+          // Conservar lo anterior hasta confirmar la inserción nueva.
           if (nuevosEjercicios.length > 0) {
             const filasEjs = nuevosEjercicios.map((e) => {
               const fila: any = {
@@ -305,8 +280,26 @@ async function sincronizarRutinaConRegistrosYActiva(
               if (usuarioId) fila.usuario_id = usuarioId;
               return fila;
             });
-            await supabase.from('ejercicios_registro').insert(filasEjs);
+            const { error: errorInsertar } = await supabase.from('ejercicios_registro').insert(filasEjs);
+            if (errorInsertar) throw errorInsertar;
           }
+          const ids = (reg.ejercicios_registro || []).filter((e) => !e.nombre.startsWith('📌')).map((e) => e.id);
+          for (let i = 0; i < ids.length; i += 200) {
+            const { error } = await supabase.from('ejercicios_registro').delete()
+              .eq('registro_id', reg.id).eq('completado', false).in('id', ids.slice(i, i + 200));
+            if (error) throw error;
+          }
+          const { error } = await filtrarPorPropietario(
+            supabase.from('registros_entrenamiento').update({ rutina_nombre: nuevoNombre }), usuarioId
+          ).eq('id', reg.id).eq('completado', false);
+          if (error) throw error;
+        };
+        // Evita tanto una ráfaga de peticiones como una espera por registro.
+        for (let i = 0; i < regsIncompletos.length; i += 4) {
+          const resultados = await Promise.allSettled(regsIncompletos.slice(i, i + 4).map(sincronizarRegistro));
+          resultados.forEach((resultado) => {
+            if (resultado.status === 'rejected') console.warn('No se pudo sincronizar un registro:', resultado.reason);
+          });
         }
       } catch (err) {
         console.warn('Error sincronizando registros de Supabase:', err);
@@ -326,7 +319,8 @@ async function sincronizarRutinaConRegistrosYActiva(
           let modificado = false;
           const listaRegs = JSON.parse(raw) as Registro[];
           const nuevaLista = listaRegs.map((r) => {
-            if (r.rutina_id === rutinaId && !r.completado) {
+            if (r.rutina_id === rutinaId && !r.completado &&
+              !(r.ejercicios_registro || []).some((e) => e.completado && !e.nombre.startsWith('📌'))) {
               modificado = true;
               const obs = (r.ejercicios_registro || []).filter((e) => e.nombre.startsWith('📌'));
               const nuevosEjsMapeados = nuevosEjercicios.map((ne, idx) => ({
@@ -470,6 +464,7 @@ export async function actualizarRutina(
                 series: e.series,
                 repeticiones: e.repsMin ?? e.repeticiones,
                 peso: e.peso,
+                detalles_json: e.detalles_json || null,
                 orden: i,
               })),
             }
@@ -482,39 +477,45 @@ export async function actualizarRutina(
 
   const usuarioId = await getUsuarioId();
 
+  // Conservar los ejercicios anteriores hasta confirmar la inserción de los nuevos.
+  const { data: rutinaPropia, error: errorRutina } = await filtrarPorPropietario(
+    supabase.from('rutinas').select('id'), usuarioId
+  ).eq('id', rutinaId).maybeSingle();
+  if (errorRutina || !rutinaPropia) throw new Error('No se pudo verificar la rutina que se va a editar.');
+  const { data: anteriores, error: errorAnteriores } = await supabase
+    .from('ejercicios_rutina').select('id').eq('rutina_id', rutinaId);
+  if (errorAnteriores) throw new Error('No se pudieron recuperar los ejercicios anteriores.');
+  const filas = ejercicios.map((e, i) => ({
+    nombre: e.nombre, series: e.series, repeticiones: e.repsMin ?? e.repeticiones,
+    peso: e.peso, detalles_json: e.detalles_json || null,
+    rutina_id: rutinaId, orden: i, ...(usuarioId ? { usuario_id: usuarioId } : {}),
+  }));
+  const { data: nuevos, error: errorNuevos } = filas.length
+    ? await supabase.from('ejercicios_rutina').insert(filas).select('*')
+    : { data: [], error: null };
+  if (errorNuevos) throw new Error(`No se pudieron guardar los ejercicios nuevos: ${errorNuevos.message}. Verifica la rutina antes de repetir.`);
+
   // 1. Actualizar datos de rutina
   const updateData: any = { nombre };
   if (planId !== undefined) updateData.plan_id = planId;
   if (diaSugerido !== undefined) updateData.dia_sugerido = diaSugerido;
 
-  const { error: errNombre } = await supabase
-    .from('rutinas')
-    .update(updateData)
-    .eq('id', rutinaId);
-  if (errNombre) throw new Error(`Error actualizando rutina: ${errNombre.message}`);
+  const { error: errNombre } = await filtrarPorPropietario(
+    supabase.from('rutinas').update(updateData), usuarioId
+  ).eq('id', rutinaId);
+  if (errNombre) {
+    if (nuevos?.length) {
+      await supabase.from('ejercicios_rutina').delete().in('id', nuevos.map((e) => e.id));
+    }
+    throw new Error(`Error actualizando rutina: ${errNombre.message}`);
+  }
 
-
-  // 2. Borrar ejercicios anteriores
-  const { error: errDel } = await supabase
-    .from('ejercicios_rutina')
-    .delete()
-    .eq('rutina_id', rutinaId);
-  if (errDel) throw new Error(`Error eliminando ejercicios anteriores: ${errDel.message}`);
-
-  // 3. Insertar nuevos ejercicios
-  if (ejercicios.length > 0) {
-    const filas = ejercicios.map((e, i) => {
-      const fila: any = {
-        ...e,
-        rutina_id: rutinaId,
-        orden: i,
-      };
-      if (usuarioId) fila.usuario_id = usuarioId;
-      return fila;
-    });
-
-    const { error: errIns } = await supabase.from('ejercicios_rutina').insert(filas);
-    if (errIns) throw new Error(`Error insertando ejercicios: ${errIns.message}`);
+  // 2. Retirar únicamente las filas anteriores que se leyeron al comenzar.
+  const idsAnteriores = (anteriores || []).map((e) => e.id);
+  for (let i = 0; i < idsAnteriores.length; i += 200) {
+    const { error } = await supabase.from('ejercicios_rutina').delete()
+      .eq('rutina_id', rutinaId).in('id', idsAnteriores.slice(i, i + 200));
+    if (error) throw new Error('No se pudo confirmar la actualización completa. Recarga la rutina antes de editarla.');
   }
 
   // 4. Actualizar caché local
@@ -526,15 +527,9 @@ export async function actualizarRutina(
         ? {
             ...r,
             nombre,
-            ejercicios_rutina: ejercicios.map((e, i) => ({
-              id: `${rutinaId}_${i}`,
-              rutina_id: rutinaId,
-              nombre: e.nombre,
-              series: e.series,
-              repeticiones: e.repsMin ?? e.repeticiones,
-              peso: e.peso,
-              orden: i,
-            })),
+            plan_id: planId !== undefined ? planId : r.plan_id,
+            dia_sugerido: diaSugerido !== undefined ? diaSugerido : r.dia_sugerido,
+            ejercicios_rutina: [...(nuevos || [])].sort((a, b) => a.orden - b.orden),
           }
         : r
     )

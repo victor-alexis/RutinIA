@@ -2,6 +2,8 @@ import React, { useEffect, useId } from 'react';
 import { StyleProp, StyleSheet, Text, TextStyle, View, ViewStyle } from 'react-native';
 import Animated, {
   Easing,
+  cancelAnimation,
+  useReducedMotion,
   useAnimatedProps,
   useSharedValue,
   withRepeat,
@@ -59,9 +61,11 @@ function TextoBrillante({
 }: ShinyTextProps) {
   const content = text ?? (typeof children === 'string' ? children : '');
   const progress = useSharedValue(-1);
+  const reducirMovimiento = useReducedMotion();
   const gradientId = `shinyTextGradient-${useId().replace(/:/g, '')}`;
 
   useEffect(() => {
+    if (reducirMovimiento) return;
     progress.value = withRepeat(
       withTiming(2, {
         duration: speed * 1000,
@@ -70,7 +74,8 @@ function TextoBrillante({
       -1,
       false
     );
-  }, [speed, progress]);
+    return () => cancelAnimation(progress);
+  }, [speed, progress, reducirMovimiento]);
 
   const animatedProps = useAnimatedProps(() => {
     return {

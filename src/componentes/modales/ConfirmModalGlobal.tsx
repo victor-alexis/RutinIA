@@ -149,9 +149,13 @@ export default function ConfirmModalGlobal() {
         await config.onConfirmar();
       } catch (err) {
         console.warn('Error en confirmación:', err);
+        const mensaje = err instanceof Error ? err.message : 'No se pudo completar la acción. Intenta nuevamente.';
+        setConfig((prev) => prev === config
+          ? { visible: true, tipo: 'alert', titulo: 'No se completó la acción', mensaje }
+          : prev);
       } finally {
         setCargando(false);
-        setConfig((prev) => ({ ...prev, visible: false }));
+        setConfig((prev) => prev === config ? { ...prev, visible: false } : prev);
       }
     } else {
       setConfig((prev) => ({ ...prev, visible: false }));

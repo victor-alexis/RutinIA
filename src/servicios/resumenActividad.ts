@@ -5,6 +5,7 @@ import { filtrarPorPropietario, obtenerUsuarioIdActual } from '../utilidades/usu
 import { listarPlanes, listarRutinasDePlan } from './planes';
 import { parsearNotasSesion } from '../utilidades/notasSesion';
 import { aISO } from '../utilidades/fechas';
+import { obtenerRevisionDatos } from '../utilidades/sincronizacion';
 
 export type EntrenamientoCompletado = {
   id: string;
@@ -37,8 +38,21 @@ type FilaActividad = {
   ejercicios_registro?: { nombre: string; completado: boolean }[];
 };
 
+let cargaCompartida: { clave: string; promesa: Promise<DatosActividad> } | null = null;
+
+/** Comparte consultas simultáneas de la misma cuenta y revisión. */
+export function obtenerDatosActividad(): Promise<DatosActividad> {
+  const clave = `${obtenerNamespaceDatos()}|${obtenerRevisionDatos()}|${aISO(new Date())}`;
+  if (cargaCompartida?.clave === clave) return cargaCompartida.promesa;
+  const promesa = cargarDatosActividad().finally(() => {
+    if (cargaCompartida?.promesa === promesa) cargaCompartida = null;
+  });
+  cargaCompartida = { clave, promesa };
+  return promesa;
+}
+
 /** Consulta el historial ligero completo, incluyendo instalaciones con límite de filas. */
-export async function obtenerDatosActividad(): Promise<DatosActividad> {
+async function cargarDatosActividad(): Promise<DatosActividad> {
   const namespace = obtenerNamespaceDatos();
   const usuarioId = await obtenerUsuarioIdActual();
   const cargarHistorial = async (): Promise<Pick<DatosActividad, 'entrenamientos' | 'estadoHistorial'>> => {

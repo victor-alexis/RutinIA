@@ -150,6 +150,11 @@ function SelectorBibliotecaContenido({
   const [cargando, setCargando] = useState(true);
   const [vista, setVista] = useState<VistaBiblioteca>('explorar');
   const [busqueda, setBusqueda] = useState('');
+  const [busquedaFiltrada, setBusquedaFiltrada] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setBusquedaFiltrada(busqueda), 220);
+    return () => clearTimeout(timer);
+  }, [busqueda]);
   const [filtros, setFiltros] = useState<FiltrosBibliotecaState>({
     ...FILTROS_BIBLIOTECA_INICIALES,
     grupos:
@@ -225,7 +230,9 @@ function SelectorBibliotecaContenido({
   // Persistir cualquier cambio de favoritos/listas/recencias
   useEffect(() => {
     if (!favoritosCargados) return;
-    guardarEstadoFavoritosBiblioteca({ favoritos, listas, recientes });
+    void guardarEstadoFavoritosBiblioteca({ favoritos, listas, recientes }).catch((error) => {
+      console.warn('No se pudieron guardar los favoritos locales:', error);
+    });
   }, [favoritos, listas, recientes, favoritosCargados]);
 
   const mapaCatalogo = useMemo(
@@ -268,7 +275,7 @@ function SelectorBibliotecaContenido({
 
     return filtrarEjerciciosBiblioteca({
       catalogo: baseEjercicios,
-      busqueda,
+      busqueda: busquedaFiltrada,
       gruposMusculares: filtros.grupos,
       equipamientos: filtros.equipos,
       soloFavoritos: vista === 'explorar' && filtros.soloFavoritos,
@@ -280,7 +287,7 @@ function SelectorBibliotecaContenido({
     vista,
     listaAbierta,
     baseEjercicios,
-    busqueda,
+    busquedaFiltrada,
     filtros.grupos,
     filtros.equipos,
     filtros.soloFavoritos,
@@ -1475,11 +1482,11 @@ function SelectorBibliotecaContenido({
                   style={styles.listaLista}
                   contentContainerStyle={styles.listaEjercicios}
                   keyboardShouldPersistTaps="handled"
-                  initialNumToRender={12}
-                  maxToRenderPerBatch={16}
-                  windowSize={5}
-                  removeClippedSubviews={Platform.OS !== 'web'}
-                  extraData={{ favoritosSet, listaAbierta }}
+                  initialNumToRender={6}
+                  maxToRenderPerBatch={6}
+                  windowSize={3}
+                  removeClippedSubviews={Platform.OS === 'android'}
+                  extraData={favoritosSet}
                   renderItem={({ item }) => {
                     const enLista = Boolean(
                       listaAbierta?.ejercicioIds.includes(item.id)

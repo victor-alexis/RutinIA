@@ -1,5 +1,5 @@
-import { useEffect, memo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useEffect } from 'react';
+import { Pressable, StyleSheet, Text } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import Animated, {
   useSharedValue,
@@ -7,10 +7,10 @@ import Animated, {
   withRepeat,
   withTiming,
   withSequence,
-  withDelay,
+  useReducedMotion,
   Easing,
   interpolate,
-  interpolateColor,
+  cancelAnimation,
 } from 'react-native-reanimated';
 import { fuentes } from '../../constantes/colores';
 
@@ -28,58 +28,6 @@ export interface YoungNewtButtonProps {
   fullWidth?: boolean;
 }
 
-const AnimatedLetter = memo(function AnimatedLetter({
-  char,
-  index,
-  total,
-}: {
-  char: string;
-  index: number;
-  total: number;
-}) {
-  const anim = useSharedValue(0);
-
-  useEffect(() => {
-    // Ciclo de 2s idéntico al @keyframes letter-anim
-    const delay = (index / Math.max(total, 1)) * 1200;
-    anim.value = withDelay(
-      delay,
-      withRepeat(
-        withSequence(
-          withTiming(1, { duration: 600, easing: Easing.inOut(Easing.quad) }),
-          withTiming(0, { duration: 600, easing: Easing.inOut(Easing.quad) }),
-          withTiming(0, { duration: 800 }),
-        ),
-        -1,
-        false,
-      ),
-    );
-  }, [index, total, anim]);
-
-  const animatedStyle = useAnimatedStyle(() => {
-    const color = interpolateColor(
-      anim.value,
-      [0, 1],
-      ['rgba(255, 255, 255, 0.45)', '#FFFFFF'],
-    );
-    const opacity = interpolate(anim.value, [0, 1], [0.55, 1]);
-
-    return {
-      color,
-      opacity,
-      textShadowColor: 'rgba(255, 255, 255, 0.8)',
-      textShadowRadius: interpolate(anim.value, [0, 1], [0, 4]),
-      textShadowOffset: { width: 0, height: 0 },
-    };
-  });
-
-  return (
-    <Animated.Text style={[styles.letter, animatedStyle]}>
-      {char}
-    </Animated.Text>
-  );
-});
-
 export default function BotonYoungNewt({
   title = 'Añadir al Día',
   loadingTitle = 'Añadiendo...',
@@ -90,8 +38,10 @@ export default function BotonYoungNewt({
 }: YoungNewtButtonProps) {
   const pressed = useSharedValue(0);
   const flicker = useSharedValue(1);
+  const reducirMovimiento = useReducedMotion();
 
   useEffect(() => {
+    if (reducirMovimiento) return;
     flicker.value = withRepeat(
       withSequence(
         withTiming(0.4, { duration: 1000, easing: Easing.linear }),
@@ -100,7 +50,8 @@ export default function BotonYoungNewt({
       -1,
       true,
     );
-  }, [flicker]);
+    return () => cancelAnimation(flicker);
+  }, [flicker, reducirMovimiento]);
 
   const handlePressIn = () => {
     pressed.value = withTiming(1, { duration: 120 });
@@ -119,7 +70,6 @@ export default function BotonYoungNewt({
   }));
 
   const displayText = loading ? loadingTitle : title;
-  const letters = displayText.split('');
 
   return (
     <Animated.View style={[styles.wrapper, fullWidth && styles.wrapperFull, animatedBtnStyle]}>
@@ -148,17 +98,7 @@ export default function BotonYoungNewt({
           </Svg>
         </Animated.View>
 
-        {/* Staggered animated letters */}
-        <View style={styles.lettersRow}>
-          {letters.map((char, index) => (
-            <AnimatedLetter
-              key={`${char}-${index}`}
-              char={char}
-              index={index}
-              total={letters.length}
-            />
-          ))}
-        </View>
+        <Text style={styles.letter}>{displayText}</Text>
       </Pressable>
     </Animated.View>
   );

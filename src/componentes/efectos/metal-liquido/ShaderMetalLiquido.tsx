@@ -1,15 +1,13 @@
-import { memo, useEffect, useMemo } from 'react';
-import { PixelRatio, StyleSheet, View } from 'react-native';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { AppState, PixelRatio, StyleSheet, View } from 'react-native';
 import {
   Canvas,
   Fill,
   Group,
-  RoundedRect,
   Shader,
   Skia,
-  SweepGradient,
-  vec,
 } from '@shopify/react-native-skia';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   useDerivedValue,
   useFrameCallback,
@@ -22,28 +20,18 @@ import {
 } from './types';
 import { LIQUID_METAL_SKSL, parseColorToRGBA } from './metalLiquidoSkSL';
 
-/** Paleta de respaldo si el RuntimeEffect no puede compilarse. */
-const CHROMATIC_METAL_COLORS = [
-  '#FFFFFF',
-  '#888888',
-  '#E2E8F0',
-  '#FFFFFF',
-  '#67E8F9',
-  '#C084FC',
-  '#F472B6',
-  '#FFFFFF',
-  '#64748B',
-  '#94A3B8',
-  '#FFFFFF',
-];
-
 // El shader es idéntico para todas las instancias: compilarlo una sola vez
 // evita trabajo duplicado cuando el dock y el modal están montados a la vez.
 let efectoCache: ReturnType<typeof Skia.RuntimeEffect.Make> | undefined;
 
 function obtenerEfecto() {
   if (efectoCache === undefined) {
-    efectoCache = Skia.RuntimeEffect.Make(LIQUID_METAL_SKSL);
+    try {
+      efectoCache = Skia.RuntimeEffect.Make(LIQUID_METAL_SKSL);
+    } catch (error) {
+      console.warn('No se pudo iniciar el efecto metálico:', error);
+      efectoCache = null;
+    }
   }
   return efectoCache;
 }
@@ -97,7 +85,12 @@ const LiquidMetalShaderNative = memo(function LiquidMetalShaderNative({
   }, [speed, velocidad]);
 
   const reduceMotion = useReducedMotion();
-  const animar = activo && !reduceMotion && speed !== 0;
+  const [enPrimerPlano, setEnPrimerPlano] = useState(AppState.currentState === 'active' || AppState.currentState == null);
+  useEffect(() => {
+    const suscripcion = AppState.addEventListener('change', (estado) => setEnPrimerPlano(estado === 'active'));
+    return () => suscripcion.remove();
+  }, []);
+  const animar = activo && enPrimerPlano && !reduceMotion && speed !== 0;
 
   const frameCallback = useFrameCallback((frame) => {
     'worklet';
@@ -164,14 +157,11 @@ const LiquidMetalShaderNative = memo(function LiquidMetalShaderNative({
         pointerEvents="none"
         style={[styles.contenedor, { borderRadius }]}
       >
-        <Canvas style={{ width, height }}>
-          <RoundedRect x={0} y={0} width={width} height={height} r={radio}>
-            <SweepGradient
-              c={vec(width / 2, height / 2)}
-              colors={CHROMATIC_METAL_COLORS}
-            />
-          </RoundedRect>
-        </Canvas>
+        <LinearGradient
+          colors={['#E2E8F0', '#64748B', '#67E8F9', '#C084FC', '#E2E8F0']}
+          start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+          style={{ width, height, borderRadius: radio }}
+        />
       </View>
     );
   }

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { normalizarTexto } from '../utilidades/texto';
+import { fetchConLimite } from '../utilidades/red';
 
 export interface EjercicioBiblioteca {
   id: string;
@@ -398,7 +399,7 @@ export async function cargarBibliotecaEjercicios(): Promise<EjercicioBiblioteca[
       }
 
       // 2. Si no está en storage, consultar CDN de jsDelivr
-      const res = await fetch(`${CDN_BASE}/api/es/exercises.json`);
+      const res = await fetchConLimite(`${CDN_BASE}/api/es/exercises.json`);
       if (res.ok) {
         const data = await res.json();
         const listaRaw = (data.exercises || []) as any[];
@@ -455,7 +456,7 @@ async function verificarActualizacionEnSegundoPlano() {
     const sieteDiasMs = 7 * 24 * 60 * 60 * 1000;
 
     if (!timestampStr || ahora - Number(timestampStr) > sieteDiasMs) {
-      const res = await fetch(`${CDN_BASE}/api/es/exercises.json`);
+        const res = await fetchConLimite(`${CDN_BASE}/api/es/exercises.json`);
       if (res.ok) {
         const data = await res.json();
         const listaRaw = (data.exercises || []) as any[];
