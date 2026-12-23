@@ -319,12 +319,10 @@ export default function Semana() {
   );
 
   // Sugerencias de sobrecarga progresiva (máx. 2 ejercicios pendientes, hoy o futuro)
-  const rutinaPendientePrincipal = useMemo(
-    () => registrosConRutina.find((r) => !r.completado) || null,
-    [registrosConRutina]
-  );
+  const rutinaPendientePrincipal =
+    registrosConRutina.find((r) => !r.completado) || null;
   const esDiaActualOFuturo = aISO(diaActivo) >= aISO(ahoraSaludo);
-  const candidatosSugerencia = useMemo(() => {
+  const candidatosSugerencia = (() => {
     if (!esDiaActualOFuturo || !rutinaPendientePrincipal) return [];
     const puros = ordenarPorOrdenSesion(
       (rutinaPendientePrincipal.ejercicios_registro || []).filter(
@@ -344,24 +342,25 @@ export default function Semana() {
       if (nombres.length >= 2) break;
     }
     return nombres;
-  }, [esDiaActualOFuturo, rutinaPendientePrincipal]);
+  })();
 
+  const registroPendienteId = rutinaPendientePrincipal?.id || '';
+  const nombresSugerenciaClave = candidatosSugerencia.join('|');
   const claveSugerencias =
-    rutinaPendientePrincipal && candidatosSugerencia.length > 0
-      ? `${rutinaPendientePrincipal.id}|${candidatosSugerencia.join('|')}`
+    registroPendienteId && nombresSugerenciaClave
+      ? `${registroPendienteId}|${nombresSugerenciaClave}`
       : '';
 
   useEffect(() => {
-    if (!claveSugerencias || !rutinaPendientePrincipal) return;
+    if (!claveSugerencias || !registroPendienteId || !nombresSugerenciaClave) return;
     let cancelado = false;
-    const registroId = rutinaPendientePrincipal.id;
-    const nombres = [...candidatosSugerencia];
+    const nombres = nombresSugerenciaClave.split('|').filter(Boolean);
     void (async () => {
       try {
         const resultados = await Promise.all(
           nombres.map(async (nombre) => {
             try {
-              const sesiones = await obtenerHistorialEjercicio(nombre, registroId);
+              const sesiones = await obtenerHistorialEjercicio(nombre, registroPendienteId);
               if (sesiones.length === 0) return null;
               return calcularSugerenciaSobrecarga(sesiones[0], nombre);
             } catch {
@@ -383,7 +382,7 @@ export default function Semana() {
     return () => {
       cancelado = true;
     };
-  }, [claveSugerencias, rutinaPendientePrincipal, candidatosSugerencia]);
+  }, [claveSugerencias, registroPendienteId, nombresSugerenciaClave]);
 
   const sugerenciasVisibles =
     claveSugerencias && estadoSugerencias.clave === claveSugerencias
