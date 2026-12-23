@@ -53,12 +53,10 @@ import { emitirCambioDatos } from '../../utilidades/sincronizacion';
 import type { SesionActivaInfo } from '../../utilidades/sesionActiva';
 import { styles } from './DetalleActividadModal.estilos';
 
-type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
-
 const TITULO_VISTA: Record<VistaActividad['tipo'], string> = {
   semana: 'Actividad semanal',
   pendientes: 'Días por entrenar',
-  historial: 'Historial de entrenamientos',
+  historial: 'Historial',
   plan: 'Plan activo',
   dia: 'Actividad del día',
 };
@@ -81,32 +79,28 @@ function fechaVisible(fecha: string): string {
   return isValid(d) ? capitalizar(format(d, "EEEE d 'de' MMMM", { locale: es })) : fecha;
 }
 
-function fechaCortaVisible(fecha: string): string {
+function fechaCortaDia(fecha: string): string {
   const d = parseISO(fecha);
-  return isValid(d) ? capitalizar(format(d, 'EEE d MMM', { locale: es })) : fecha;
+  return isValid(d) ? capitalizar(format(d, 'EEE d', { locale: es })).replace('.', '') : fecha;
 }
 
-function etiquetaRelativa(fechaISO: string, referenciaISO: string): string {
-  const f = parseISO(fechaISO);
-  const r = parseISO(referenciaISO);
-  if (!isValid(f) || !isValid(r)) return '';
-  const diff = differenceInCalendarDays(r, f);
-  if (diff === 0) return 'Hoy';
-  if (diff === 1) return 'Ayer';
-  if (diff === -1) return 'Mañana';
-  if (diff > 1 && diff <= 14) return `Hace ${diff} d`;
-  if (diff < -1 && diff >= -7) return `En ${Math.abs(diff)} d`;
-  return '';
+function fechaCortaMes(fecha: string): string {
+  const d = parseISO(fecha);
+  return isValid(d) ? capitalizar(format(d, 'EEE d MMM', { locale: es })).replace('.', '') : fecha;
 }
 
-function formatearDuracion(segundos?: number, compacto = false): string {
-  if (!segundos || segundos <= 0) return compacto ? '' : 'Sin tiempo medido';
+function nombreCortoEjercicio(nombre: string): string {
+  const base = nombre.split(',')[0].trim();
+  return base.length > 26 ? `${base.slice(0, 25).trim()}…` : base;
+}
+
+function formatearDuracion(segundos?: number): string {
+  if (!segundos || segundos <= 0) return '';
   const horas = Math.floor(segundos / 3600);
   const min = Math.floor((segundos % 3600) / 60);
-  const seg = segundos % 60;
   if (horas > 0) return `${horas}h ${min > 0 ? `${min}m` : '00m'}`;
-  if (min > 0) return compacto ? `${min} min` : `${min} min${seg > 0 && min < 10 ? ` ${seg}s` : ''}`;
-  return `${seg} s`;
+  if (min > 0) return `${min}m`;
+  return `${segundos}s`;
 }
 
 function colorConAlpha(hex: string | undefined, alphaHex: string, fallback: string): string {
@@ -116,21 +110,18 @@ function colorConAlpha(hex: string | undefined, alphaHex: string, fallback: stri
 
 type ResumenMarcaEjercicio = {
   nombre: string;
+  nombreCorto: string;
   marca: string;
   valorPrimario: number;
   unidad: 'kg' | 'pl' | 'min' | 'reps';
-  esUnilateral: boolean;
-  esCardio: boolean;
 };
 
 function resumirMarcaEjercicio(ejercicio: EjercicioRegistro): ResumenMarcaEjercicio | null {
   if (ejercicio.nombre.startsWith('📌')) return null;
   const info = parsearEjercicioInfo(ejercicio);
   const setsValidos = info.detallesSets.filter((s) => s.estado !== 'no_hecha');
-  const fuente =
-    setsValidos.filter((s) => s.completado).length > 0
-      ? setsValidos.filter((s) => s.completado)
-      : setsValidos;
+  const hechos = setsValidos.filter((s) => s.completado);
+  const fuente = hechos.length > 0 ? hechos : setsValidos;
 
   if (info.esCardio) {
     const tiempoTotal = fuente.reduce(
@@ -143,15 +134,14 @@ function resumirMarcaEjercicio(ejercicio: EjercicioRegistro): ResumenMarcaEjerci
       tiempoTotal > 0
         ? formatearTiempoCardioCompacto(tiempoTotal)
         : splitDestacado
-        ? formatearPreviaSplitCardio(splitDestacado) || 'Completado'
-        : 'Completado';
+        ? formatearPreviaSplitCardio(splitDestacado) || 'Hecho'
+        : 'Hecho';
     return {
       nombre: info.nombreLimpio,
+      nombreCorto: nombreCortoEjercicio(info.nombreLimpio),
       marca,
       valorPrimario: tiempoTotal,
       unidad: 'min',
-      esUnilateral: false,
-      esCardio: true,
     };
   }
 
@@ -204,113 +194,38 @@ function resumirMarcaEjercicio(ejercicio: EjercicioRegistro): ResumenMarcaEjerci
   const maxKg = Math.max(mejorKgD, mejorKgI);
 
   if (maxPl > 0 && maxKg <= 0) {
-    if (info.esUnilateral && mejorPlI > 0 && (mejorPlD !== mejorPlI || repsMejorPlD !== repsMejorPlI)) {
-      return {
-        nombre: info.nombreLimpio,
-        marca: `D ${mejorPlD}pl×${repsMejorPlD || '—'} · I ${mejorPlI}pl×${repsMejorPlI || '—'}`,
-        valorPrimario: maxPl,
-        unidad: 'pl',
-        esUnilateral: true,
-        esCardio: false,
-      };
-    }
     const reps = mejorPlD >= mejorPlI ? repsMejorPlD : repsMejorPlI;
     return {
       nombre: info.nombreLimpio,
-      marca: `${maxPl} pl${reps > 0 ? ` × ${reps}` : ''}${info.esUnilateral ? ' D/I' : ''}`,
+      nombreCorto: nombreCortoEjercicio(info.nombreLimpio),
+      marca: `${maxPl}pl${reps > 0 ? `×${reps}` : ''}`,
       valorPrimario: maxPl,
       unidad: 'pl',
-      esUnilateral: info.esUnilateral,
-      esCardio: false,
     };
   }
 
   if (maxKg > 0) {
-    if (info.esUnilateral && mejorKgI > 0 && (mejorKgD !== mejorKgI || repsMejorKgD !== repsMejorKgI)) {
-      return {
-        nombre: info.nombreLimpio,
-        marca: `D ${mejorKgD}k×${repsMejorKgD || '—'} · I ${mejorKgI}k×${repsMejorKgI || '—'}`,
-        valorPrimario: maxKg,
-        unidad: 'kg',
-        esUnilateral: true,
-        esCardio: false,
-      };
-    }
     const reps = mejorKgD >= mejorKgI ? repsMejorKgD : repsMejorKgI;
     return {
       nombre: info.nombreLimpio,
-      marca: `${maxKg} kg${reps > 0 ? ` × ${reps}` : ''}${info.esUnilateral ? ' D/I' : ''}`,
+      nombreCorto: nombreCortoEjercicio(info.nombreLimpio),
+      marca: `${maxKg}kg${reps > 0 ? `×${reps}` : ''}`,
       valorPrimario: maxKg,
       unidad: 'kg',
-      esUnilateral: info.esUnilateral,
-      esCardio: false,
     };
   }
 
   if (mejorReps > 0) {
     return {
       nombre: info.nombreLimpio,
-      marca: `${mejorReps} reps${info.esUnilateral ? ' D/I' : ''}`,
+      nombreCorto: nombreCortoEjercicio(info.nombreLimpio),
+      marca: `${mejorReps} reps`,
       valorPrimario: mejorReps,
       unidad: 'reps',
-      esUnilateral: info.esUnilateral,
-      esCardio: false,
-    };
-  }
-
-  if (ejercicio.completado || info.seriesCompletadas > 0) {
-    return {
-      nombre: info.nombreLimpio,
-      marca: `${info.seriesCompletadas}/${info.totalSeries} series`,
-      valorPrimario: 0,
-      unidad: 'reps',
-      esUnilateral: info.esUnilateral,
-      esCardio: false,
     };
   }
 
   return null;
-}
-
-// ── Micro-componentes animados ────────────────────────────────────────────────
-
-function BarraProgresoAnimada({
-  porcentaje,
-  color,
-}: {
-  porcentaje: number;
-  color: string;
-}) {
-  const reducir = useReducedMotion();
-  const ancho = useSharedValue(reducir ? porcentaje : 0);
-
-  useEffect(() => {
-    const destino = Math.max(0, Math.min(100, porcentaje));
-    if (reducir) {
-      ancho.value = destino;
-      return;
-    }
-    ancho.value = withTiming(destino, {
-      duration: 620,
-      easing: Easing.out(Easing.cubic),
-    });
-  }, [porcentaje, reducir, ancho]);
-
-  const estiloAnimado = useAnimatedStyle(() => ({
-    width: `${ancho.value}%`,
-  }));
-
-  return (
-    <View style={styles.progresoPista}>
-      <Animated.View
-        style={[
-          styles.progresoRelleno,
-          { backgroundColor: color },
-          estiloAnimado,
-        ]}
-      />
-    </View>
-  );
 }
 
 function PulsoVivo({ color }: { color: string }) {
@@ -331,15 +246,9 @@ function PulsoVivo({ color }: { color: string }) {
     return () => cancelAnimation(opacidad);
   }, [reducir, opacidad]);
 
-  const estilo = useAnimatedStyle(() => ({
-    opacity: opacidad.value,
-  }));
+  const estilo = useAnimatedStyle(() => ({ opacity: opacidad.value }));
 
-  return (
-    <Animated.View
-      style={[styles.pulsoPunto, { backgroundColor: color }, estilo]}
-    />
-  );
+  return <Animated.View style={[styles.pulsoPunto, { backgroundColor: color }, estilo]} />;
 }
 
 function AnilloProgresoPlan({
@@ -351,14 +260,14 @@ function AnilloProgresoPlan({
   objetivo: number;
   porcentaje: number;
 }) {
-  const radio = 23;
+  const radio = 21;
   const circunferencia = 2 * Math.PI * radio;
   const avance = Math.max(0, Math.min(100, porcentaje));
   const strokeDashoffset = circunferencia - (avance / 100) * circunferencia;
 
   return (
     <View style={styles.anilloWrap}>
-      <Svg width={58} height={58} viewBox="0 0 58 58">
+      <Svg width={52} height={52} viewBox="0 0 52 52">
         <Defs>
           <SvgLinearGradient id="gradAnilloPlan" x1="0" y1="0" x2="1" y2="1">
             <Stop offset="0%" stopColor={noir.info} />
@@ -366,25 +275,25 @@ function AnilloProgresoPlan({
           </SvgLinearGradient>
         </Defs>
         <Circle
-          cx="29"
-          cy="29"
+          cx="26"
+          cy="26"
           r={radio}
-          stroke="rgba(255, 255, 255, 0.09)"
-          strokeWidth={5}
+          stroke="rgba(255, 255, 255, 0.08)"
+          strokeWidth={4.5}
           fill="none"
         />
         {avance > 0 && (
           <Circle
-            cx="29"
-            cy="29"
+            cx="26"
+            cy="26"
             r={radio}
             stroke="url(#gradAnilloPlan)"
-            strokeWidth={5}
+            strokeWidth={4.5}
             strokeLinecap="round"
             fill="none"
             strokeDasharray={`${circunferencia} ${circunferencia}`}
             strokeDashoffset={strokeDashoffset}
-            transform="rotate(-90 29 29)"
+            transform="rotate(-90 26 26)"
           />
         )}
       </Svg>
@@ -392,37 +301,38 @@ function AnilloProgresoPlan({
         <Text style={styles.anilloValor}>
           {objetivo > 0 ? `${hechos}/${objetivo}` : `${hechos}`}
         </Text>
-        <Text style={styles.anilloSub}>
-          {objetivo > 0 ? `${avance}%` : 'sem'}
-        </Text>
       </View>
     </View>
   );
 }
 
-// ── Tarjetas de historial y desglose de ejercicios realizados ─────────────────
-
 function FilaEntrenamiento({
   item,
   referenciaISO,
+  mostrarPlan = false,
   indice = 0,
   onPress,
 }: {
   item: EntrenamientoCompletado;
   referenciaISO: string;
+  mostrarPlan?: boolean;
   indice?: number;
   onPress: () => void;
 }) {
   const reducir = useReducedMotion();
-  const relativo = etiquetaRelativa(item.fecha, referenciaISO);
-  const textoDuracion = formatearDuracion(item.duracionSegundos, true);
+  const textoDur = formatearDuracion(item.duracionSegundos);
+  const diff = differenceInCalendarDays(parseISO(referenciaISO), parseISO(item.fecha));
+  const relativo = diff === 0 ? 'Hoy' : diff === 1 ? 'Ayer' : '';
+  const partesMeta = [
+    relativo ? `${relativo} · ${fechaCortaMes(item.fecha)}` : fechaVisible(item.fecha),
+    textoDur,
+    mostrarPlan ? item.plan_nombre || (item.plan_id ? 'Plan anterior' : '') : '',
+  ].filter(Boolean);
 
   return (
     <Animated.View
       entering={
-        reducir
-          ? undefined
-          : FadeInDown.duration(260).delay(Math.min(indice * 45, 240))
+        reducir ? undefined : FadeInDown.duration(240).delay(Math.min(indice * 40, 200))
       }
     >
       <Pressable
@@ -433,44 +343,19 @@ function FilaEntrenamiento({
         }}
         style={({ pressed }) => [
           styles.sesionCard,
-          pressed && { opacity: 0.84, transform: [{ scale: 0.988 }] },
+          pressed && { opacity: 0.82, transform: [{ scale: 0.99 }] },
         ]}
       >
-        <View style={styles.sesionIconoWrap}>
-          <Ionicons name="checkmark-done" color={noir.mint} size={19} />
-        </View>
+        <View style={styles.sesionPuntoExito} />
         <View style={styles.sesionCuerpo}>
-          <View style={styles.sesionTituloFila}>
-            <Text style={styles.sesionNombre} numberOfLines={1}>
-              {item.rutina_nombre || 'Entrenamiento'}
-            </Text>
-            {!!relativo && (
-              <View style={styles.sesionRelativoPill}>
-                <Text style={styles.sesionRelativoTexto}>{relativo}</Text>
-              </View>
-            )}
-          </View>
-          <Text style={styles.sesionMeta} numberOfLines={1}>
-            {fechaVisible(item.fecha)}
+          <Text style={styles.sesionNombre} numberOfLines={1}>
+            {item.rutina_nombre || 'Entrenamiento'}
           </Text>
-          <View style={styles.sesionChipsFila}>
-            {!!textoDuracion && (
-              <View style={styles.metricaPill}>
-                <Ionicons name="time-outline" size={12} color={noir.mint} />
-                <Text style={styles.metricaPillTexto}>{textoDuracion}</Text>
-              </View>
-            )}
-            {!!(item.plan_nombre || item.plan_id) && (
-              <View style={styles.metricaPill}>
-                <Ionicons name="layers-outline" size={11.5} color={noir.info} />
-                <Text style={styles.metricaPillTexto}>
-                  {item.plan_nombre || 'Plan anterior'}
-                </Text>
-              </View>
-            )}
-          </View>
+          <Text style={styles.sesionMeta} numberOfLines={1}>
+            {partesMeta.join(' · ')}
+          </Text>
         </View>
-        <Ionicons name="chevron-forward" color={noir.muted} size={18} />
+        <Ionicons name="chevron-forward" color={noir.muted2} size={17} />
       </Pressable>
     </Animated.View>
   );
@@ -491,7 +376,6 @@ function ComparacionEjercicio({
   const [abierto, setAbierto] = useState(false);
   const [historial, setHistorial] = useState<SesionHistorialEjercicio[] | null>(null);
   const [cargando, setCargando] = useState(false);
-  const [error, setError] = useState(false);
 
   const unidad = resumenMarca?.unidad || 'kg';
   const valorActual = resumenMarca?.valorPrimario || 0;
@@ -513,7 +397,8 @@ function ComparacionEjercicio({
       ? anterior.mejorPeso
       : anterior.mejorReps
     : 0;
-  const diferencia = anterior && valorActual > 0 && valorAnterior > 0 ? valorActual - valorAnterior : 0;
+  const diferencia =
+    anterior && valorActual > 0 && valorAnterior > 0 ? valorActual - valorAnterior : 0;
 
   const alternar = async () => {
     vibrarBoton();
@@ -521,12 +406,11 @@ function ComparacionEjercicio({
     setAbierto(siguiente);
     if (!siguiente || historial || cargando) return;
     setCargando(true);
-    setError(false);
     try {
       const sesiones = await obtenerHistorialEjercicio(info.nombreLimpio, registro.id);
-      setHistorial(sesiones.filter((s) => s.fecha < registro.fecha).slice(0, 4));
+      setHistorial(sesiones.filter((s) => s.fecha < registro.fecha).slice(0, 3));
     } catch {
-      setError(true);
+      setHistorial([]);
     } finally {
       setCargando(false);
     }
@@ -535,9 +419,7 @@ function ComparacionEjercicio({
   return (
     <Animated.View
       entering={
-        reducir
-          ? undefined
-          : FadeInDown.duration(250).delay(Math.min(indice * 40, 220))
+        reducir ? undefined : FadeInDown.duration(220).delay(Math.min(indice * 35, 180))
       }
       style={styles.ejercicioDetalleCard}
     >
@@ -546,35 +428,24 @@ function ComparacionEjercicio({
         onPress={alternar}
         style={styles.ejercicioDetalleHeader}
       >
-        <View style={styles.ejercicioDetalleIcono}>
-          <Ionicons
-            name={info.esCardio ? 'heart-outline' : 'barbell-outline'}
-            color={info.esCardio ? noir.mint : noir.info}
-            size={16}
-          />
-        </View>
         <View style={styles.flex}>
           <Text style={styles.sesionNombre} numberOfLines={2}>
             {info.nombreLimpio}
           </Text>
           <Text style={styles.sesionMeta}>
-            {info.esCardio
-              ? 'Cardio'
-              : info.esUnilateral
-              ? 'Unilateral (D/I)'
-              : 'Fuerza'}{' '}
-            · {info.seriesCompletadas}/{info.totalSeries}{' '}
+            {info.seriesCompletadas}/{info.totalSeries}{' '}
             {info.esCardio ? 'splits' : 'series'}
+            {info.esUnilateral ? ' · D/I' : ''}
           </Text>
         </View>
-        <View style={styles.ejercicioDetalleMarcaWrap}>
+        <View style={styles.ejercicioDetalleDerecha}>
           {!!resumenMarca?.marca && (
             <Text style={styles.ejercicioDetalleMarca}>{resumenMarca.marca}</Text>
           )}
           <Ionicons
             name={abierto ? 'chevron-up' : 'chevron-down'}
-            color={noir.muted}
-            size={16}
+            color={noir.muted2}
+            size={15}
           />
         </View>
       </Pressable>
@@ -592,69 +463,39 @@ function ComparacionEjercicio({
               return (
                 <View key={s.setNum} style={styles.serieFila}>
                   <Text style={styles.serieNumBadge}>
-                    {info.esCardio ? 'SPLIT' : 'SERIE'} {String(s.setNum).padStart(2, '0')}
+                    {info.esCardio ? 'Split' : 'Serie'} {s.setNum}
                   </Text>
                   <Text style={styles.serieValorTexto}>{textoSerie}</Text>
-                  {s.completado && s.estado !== 'no_hecha' && (
-                    <Ionicons name="checkmark-circle" size={15} color={noir.mint} />
-                  )}
                 </View>
               );
             })
           ) : (
             <Text style={styles.sesionMeta}>
-              {info.resumenVisual || 'Sin desglose individual de series'}
+              {info.resumenVisual || 'Sin desglose de series'}
             </Text>
           )}
 
           {anterior && valorActual > 0 && valorAnterior > 0 && (
-            <View
+            <Text
               style={[
-                styles.comparacionDeltaPill,
-                diferencia < 0 && styles.comparacionDeltaNegativa,
+                styles.comparacionLinea,
+                diferencia < 0 && { color: noir.champagne },
               ]}
             >
-              <Ionicons
-                name={
-                  diferencia > 0
-                    ? 'trending-up'
-                    : diferencia < 0
-                    ? 'trending-down'
-                    : 'remove'
-                }
-                size={13}
-                color={diferencia >= 0 ? noir.mint : noir.champagne}
-              />
-              <Text
-                style={[
-                  styles.comparacionDeltaTexto,
-                  diferencia < 0 && { color: noir.champagne },
-                ]}
-              >
-                {diferencia === 0
-                  ? `Misma mejor marca que el ${fechaCortaVisible(anterior.fecha)}`
-                  : `${diferencia > 0 ? '+' : ''}${Number(diferencia.toFixed(1))} ${unidad} vs. ${fechaCortaVisible(anterior.fecha)}`}
-              </Text>
-            </View>
+              {diferencia === 0
+                ? `= Igual que el ${fechaCortaMes(anterior.fecha)}`
+                : `${diferencia > 0 ? '+' : ''}${Number(diferencia.toFixed(1))} ${unidad} vs. ${fechaCortaMes(anterior.fecha)}`}
+            </Text>
           )}
 
           {cargando && <ActivityIndicator color={noir.info} size="small" />}
-          {error && (
-            <Text style={styles.sesionMeta}>
-              No se pudo consultar el historial previo de este ejercicio.
-            </Text>
-          )}
           {historial && historial.length > 0 && (
-            <View style={{ gap: 4, paddingTop: 2 }}>
-              <Text style={styles.seccionKicker}>Sesiones previas</Text>
+            <View style={{ gap: 3, paddingTop: 2 }}>
               {historial.map((s) => {
                 const resumenPrevio = s.esCardio
                   ? [
                       s.tiempoTotalMin > 0
                         ? formatearTiempoCardioCompacto(s.tiempoTotalMin)
-                        : '',
-                      s.intensidadMedia > 0
-                        ? `RPE ${s.intensidadMedia.toFixed(1)}`
                         : '',
                       s.distanciaTotalKm > 0
                         ? `${s.distanciaTotalKm.toFixed(2)} km`
@@ -663,15 +504,13 @@ function ComparacionEjercicio({
                       .filter(Boolean)
                       .join(' · ')
                   : s.mejorPlacas > 0 && s.mejorPeso <= 0
-                  ? `${s.mejorPlacas} pl${s.repsMejorPlacas > 0 ? ` × ${s.repsMejorPlacas}` : ''}${s.esUnilateral ? ' (D/I)' : ''}`
+                  ? `${s.mejorPlacas}pl${s.repsMejorPlacas > 0 ? `×${s.repsMejorPlacas}` : ''}`
                   : s.mejorPeso > 0
-                  ? `${s.mejorPeso} kg${s.repsMejorPeso > 0 ? ` × ${s.repsMejorPeso}` : ''}${s.esUnilateral ? ' (D/I)' : ''}`
-                  : s.mejorReps > 0
-                  ? `${s.mejorReps} reps`
-                  : 'Completado';
+                  ? `${s.mejorPeso}kg${s.repsMejorPeso > 0 ? `×${s.repsMejorPeso}` : ''}`
+                  : `${s.mejorReps} reps`;
                 return (
                   <View key={s.id} style={styles.logroFila}>
-                    <Text style={styles.sesionMeta}>{fechaCortaVisible(s.fecha)}</Text>
+                    <Text style={styles.sesionMeta}>{fechaCortaMes(s.fecha)}</Text>
                     <Text style={styles.logroMarca}>{resumenPrevio}</Text>
                   </View>
                 );
@@ -719,16 +558,14 @@ function DetalleRegistro({
     return (
       <View style={styles.estadoVacioCaja}>
         <ActivityIndicator color={noir.info} />
-        <Text style={styles.estadoVacioSub}>Cargando lo que realizaste…</Text>
       </View>
     );
   }
   if (!registro) {
     return (
       <View style={styles.estadoVacioCaja}>
-        <Text style={styles.estadoVacioTitulo}>No se encontró el desglose</Text>
         <Text style={styles.estadoVacioSub}>
-          No fue posible recuperar los ejercicios de esta sesión.
+          No fue posible recuperar el detalle de esta sesión.
         </Text>
       </View>
     );
@@ -745,49 +582,23 @@ function DetalleRegistro({
     seriesHechas += info.seriesCompletadas;
     seriesTotales += info.totalSeries;
   }
-  const duracionFinal = nota.duracionSegundos || item.duracionSegundos;
+  const textoDur = formatearDuracion(nota.duracionSegundos || item.duracionSegundos);
+  const lineaMeta = [
+    textoDur,
+    seriesTotales > 0 ? `${seriesHechas}/${seriesTotales} series` : '',
+    `${ejercicios.length} ejercicios`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <View style={styles.listaTarjetas}>
       <View style={styles.detalleResumenCard}>
-        <Text style={styles.detalleFechaTexto}>
-          ✓ SESIÓN COMPLETADA · {fechaVisible(registro.fecha)}
-        </Text>
-        <Text style={styles.heroNombrePlan}>
-          {item.rutina_nombre ||
-            registro.rutina_nombre ||
-            registro.rutinas?.nombre ||
-            'Entrenamiento'}
-        </Text>
-
-        <View style={styles.metricasPillsFila}>
-          <View style={[styles.metricaPill, styles.metricaPillExito]}>
-            <Ionicons name="time-outline" size={13} color={noir.mint} />
-            <Text style={styles.metricaPillTexto}>
-              {formatearDuracion(duracionFinal)}
-            </Text>
-          </View>
-          {seriesTotales > 0 && (
-            <View style={styles.metricaPill}>
-              <Ionicons name="checkmark-done-outline" size={13} color={noir.info} />
-              <Text style={styles.metricaPillTexto}>
-                {seriesHechas}/{seriesTotales} series
-              </Text>
-            </View>
-          )}
-          <View style={styles.metricaPill}>
-            <Ionicons name="barbell-outline" size={13} color={noir.platinum} />
-            <Text style={styles.metricaPillTexto}>
-              {ejercicios.length}{' '}
-              {ejercicios.length === 1 ? 'ejercicio' : 'ejercicios'}
-            </Text>
-          </View>
-        </View>
-
-        {!!nota.nota && <Text style={styles.detalleNotaTexto}>{nota.nota}</Text>}
-
-        {onVerResumenRegistro && (
-          <View style={styles.rutinaAccionesFila}>
+        <View style={styles.detalleResumenTop}>
+          <Text style={styles.detalleFechaTexto}>
+            ✓ {fechaVisible(registro.fecha)}
+          </Text>
+          {onVerResumenRegistro && (
             <Pressable
               accessibilityRole="button"
               onPress={() => {
@@ -795,23 +606,17 @@ function DetalleRegistro({
                 onVerResumenRegistro(registro);
               }}
               style={({ pressed }) => [
-                styles.accionPrimariaBtn,
-                styles.accionPrimariaBtnExito,
-                pressed && { opacity: 0.82 },
+                styles.botonResumenCompacto,
+                pressed && { opacity: 0.8 },
               ]}
             >
-              <Ionicons name="trophy-outline" size={14} color={noir.mint} />
-              <Text style={styles.accionPrimariaTexto}>
-                Abrir tarjeta de resumen
-              </Text>
+              <Ionicons name="trophy-outline" size={13} color={noir.mint} />
+              <Text style={styles.botonResumenCompactoTexto}>Resumen</Text>
             </Pressable>
-          </View>
-        )}
-      </View>
-
-      <View style={styles.seccionCabeceraFila}>
-        <Text style={styles.seccionKicker}>Ejercicios realizados</Text>
-        <Text style={styles.seccionSub}>Toca uno para ver series y progreso</Text>
+          )}
+        </View>
+        <Text style={styles.sesionMeta}>{lineaMeta}</Text>
+        {!!nota.nota && <Text style={styles.detalleNotaTexto}>{nota.nota}</Text>}
       </View>
 
       {ejercicios.map((e, idx) => (
@@ -826,29 +631,19 @@ function DetalleRegistro({
   );
 }
 
-// ── Estado evaluado por rutina dentro del Plan Activo ─────────────────────────
-
-type EstadoRutinaPlan =
-  | 'completada'
-  | 'en_curso'
-  | 'proxima'
-  | 'pendiente'
-  | 'omitida';
+type EstadoRutinaPlan = 'completada' | 'en_curso' | 'proxima' | 'pendiente';
 
 type RutinaPlanEvaluada = {
   rutina: Rutina;
   estado: EstadoRutinaPlan;
   fechaSugeridaISO: string | null;
-  etiquetaDia: string;
-  relativoDia: string;
+  diaCorto: string;
   entrenamientoSemana: EntrenamientoCompletado | null;
   registroSemana: Registro | null;
-  vecesCompletadaPlan: number;
-  ultimaSesionPrevia: EntrenamientoCompletado | null;
   duracionSegundos?: number;
   seriesHechas: number;
   seriesTotales: number;
-  ejerciciosPlaneados: string[];
+  totalEjercicios: number;
   logrosDestacados: ResumenMarcaEjercicio[];
 };
 
@@ -882,11 +677,9 @@ export default function DetalleActividadModal({
   const [vista, setVista] = useState(vistaInicial);
   const [seleccionado, setSeleccionado] =
     useState<EntrenamientoCompletado | null>(null);
-  const [tabPlan, setTabPlan] = useState<'semana' | 'realizado'>('semana');
-  const [rutinaExpandidaId, setRutinaExpandidaId] = useState<string | null>(null);
+  const [tabPlan, setTabPlan] = useState<'semana' | 'historial'>('semana');
   const [agendandoSemana, setAgendandoSemana] = useState(false);
 
-  // Filtros del historial global
   const [periodo, setPeriodo] = useState<'todos' | 'semana' | 'mes' | 'rango'>('todos');
   const [planFiltro, setPlanFiltro] = useState('todos');
   const [desde, setDesde] = useState(aISO(subDays(hoy, 30)));
@@ -896,9 +689,7 @@ export default function DetalleActividadModal({
   const actividad = useMemo(() => calcularActividad(datos, hoy), [datos, hoy]);
   const planActivo = datos?.planActivo || null;
   const colorPlan = planActivo?.color || noir.info;
-  const iconoPlan = ((planActivo?.icono as IoniconName) || 'layers-outline') as IoniconName;
 
-  // Entrenamientos históricos que pertenecen al plan activo
   const entrenamientosDelPlan = planActivo
     ? actividad.entrenamientos.filter((e) => e.plan_id === planActivo.id)
     : [];
@@ -907,7 +698,6 @@ export default function DetalleActividadModal({
     actividad.dias.includes(e.fecha)
   );
 
-  // Evaluación inteligente de cada rutina del plan activo
   const rutinasEvaluadas: RutinaPlanEvaluada[] = (() => {
     if (!planActivo || !datos?.rutinasPlan?.length) return [];
     const usadasEntrenoIds = new Set<string>();
@@ -922,15 +712,8 @@ export default function DetalleActividadModal({
           ? rutina.dia_sugerido
           : null;
       const fechaSugeridaISO = diaIdx != null ? actividad.dias[diaIdx] : null;
-      const etiquetaDia =
-        diaIdx != null && fechaSugeridaISO
-          ? fechaVisible(fechaSugeridaISO)
-          : 'Flexible · Sin día fijo';
-      const relativoDia = fechaSugeridaISO
-        ? etiquetaRelativa(fechaSugeridaISO, actividad.fechaHoy)
-        : '';
+      const diaCorto = fechaSugeridaISO ? fechaCortaDia(fechaSugeridaISO) : 'Flexible';
 
-      // Coincidencia con sesiones completadas esta semana
       const entrenoSemana =
         actividad.entrenamientos.find(
           (e) =>
@@ -941,7 +724,6 @@ export default function DetalleActividadModal({
         ) || null;
       if (entrenoSemana) usadasEntrenoIds.add(entrenoSemana.id);
 
-      // Coincidencia con el registro completo de la semana en memoria (completado o programado)
       const registroCoincidente =
         (entrenoSemana
           ? registrosSemana.find((r) => r.id === entrenoSemana.id)
@@ -966,18 +748,9 @@ export default function DetalleActividadModal({
         entrenoSemana || registroCoincidente?.completado
       );
 
-      // Historial acumulado de esta rutina específica
-      const historialRutina = entrenamientosDelPlan.filter(
-        (e) =>
-          e.rutina_id === rutina.id ||
-          (claveNombre && normalizarClave(e.rutina_nombre) === claveNombre)
-      );
-      const ultimaSesionPrevia =
-        historialRutina.find((e) => !actividad.dias.includes(e.fecha)) || null;
-
-      // Métricas de series y logros reales si tenemos el Registro de la semana
       let seriesHechas = 0;
       let seriesTotales = 0;
+      let totalEjercicios = (rutina.ejercicios_rutina || []).length;
       const logrosDestacados: ResumenMarcaEjercicio[] = [];
 
       if (registroCoincidente) {
@@ -986,15 +759,14 @@ export default function DetalleActividadModal({
             (e) => !e.nombre.startsWith('📌')
           )
         );
+        totalEjercicios = ejs.length || totalEjercicios;
         for (const ej of ejs) {
           const info = parsearEjercicioInfo(ej);
           seriesHechas += info.seriesCompletadas;
           seriesTotales += info.totalSeries;
-          if (completadaEstaSemana || enCurso) {
+          if ((completadaEstaSemana || enCurso) && logrosDestacados.length < 2) {
             const marca = resumirMarcaEjercicio(ej);
-            if (marca && logrosDestacados.length < 3) {
-              logrosDestacados.push(marca);
-            }
+            if (marca) logrosDestacados.push(marca);
           }
         }
       } else {
@@ -1008,10 +780,6 @@ export default function DetalleActividadModal({
         seriesTotales = sesionActivaInfo.totalSeries;
       }
 
-      const ejerciciosPlaneados = (rutina.ejercicios_rutina || []).map(
-        (e) => parsearEjercicioInfo({ nombre: e.nombre, completado: false }).nombreLimpio
-      );
-
       const duracionSegundos =
         entrenoSemana?.duracionSegundos ||
         (registroCoincidente
@@ -1024,9 +792,10 @@ export default function DetalleActividadModal({
         estado = 'en_curso';
       } else if (completadaEstaSemana) {
         estado = 'completada';
-      } else if (fechaSugeridaISO && fechaSugeridaISO < actividad.fechaHoy) {
-        estado = 'omitida';
-      } else if (!proximaAsignada) {
+      } else if (
+        !proximaAsignada &&
+        (!fechaSugeridaISO || fechaSugeridaISO >= actividad.fechaHoy)
+      ) {
         estado = 'proxima';
         proximaAsignada = true;
       }
@@ -1035,8 +804,10 @@ export default function DetalleActividadModal({
         rutina,
         estado,
         fechaSugeridaISO,
-        etiquetaDia,
-        relativoDia,
+        diaCorto:
+          entrenoSemana?.fecha && entrenoSemana.fecha !== fechaSugeridaISO
+            ? fechaCortaDia(entrenoSemana.fecha)
+            : diaCorto,
         entrenamientoSemana:
           entrenoSemana ||
           (completadaEstaSemana && registroCoincidente
@@ -1054,22 +825,17 @@ export default function DetalleActividadModal({
               }
             : null),
         registroSemana: registroCoincidente,
-        vecesCompletadaPlan: historialRutina.length,
-        ultimaSesionPrevia,
         duracionSegundos,
         seriesHechas,
         seriesTotales,
-        ejerciciosPlaneados,
+        totalEjercicios,
         logrosDestacados,
       };
     });
   })();
 
-  // Si todas las futuras ya pasaron pero quedó alguna omitida, marcar la primera omitida como sugerida si no hubo próxima
   const objetivoSemanal =
-    actividad.diasPlan > 0
-      ? actividad.diasPlan
-      : datos?.rutinasPlan?.length || 0;
+    actividad.diasPlan > 0 ? actividad.diasPlan : datos?.rutinasPlan?.length || 0;
   const completadasSemanaCount =
     rutinasEvaluadas.filter((r) => r.estado === 'completada').length ||
     new Set(entrenamientosPlanEstaSemana.map((e) => e.fecha)).size;
@@ -1078,23 +844,12 @@ export default function DetalleActividadModal({
       ? Math.min(100, Math.round((completadasSemanaCount / objetivoSemanal) * 100))
       : 0;
 
-  // Tiempo total entrenado esta semana y promedio histórico del plan
   const segundosSemanaPlan = entrenamientosPlanEstaSemana.reduce(
     (acc, e) => acc + (e.duracionSegundos || 0),
     0
   );
-  const sesionesConTiempo = entrenamientosDelPlan.filter(
-    (e) => (e.duracionSegundos || 0) > 0
-  );
-  const promedioSegundosPlan =
-    sesionesConTiempo.length > 0
-      ? Math.round(
-          sesionesConTiempo.reduce((acc, e) => acc + (e.duracionSegundos || 0), 0) /
-            sesionesConTiempo.length
-        )
-      : 0;
+  const tiempoSemanaTexto = formatearDuracion(segundosSemanaPlan);
 
-  // Detectar si quedan días sugeridos desde hoy en adelante sin registro programado en la semana
   const diasSinAgendarCount =
     registrosSemana.length > 0
       ? rutinasEvaluadas.filter(
@@ -1111,83 +866,7 @@ export default function DetalleActividadModal({
         ).length
       : 0;
 
-  // Mensaje inteligente contextual ("Coach Insight")
-  const insightPlan = (() => {
-    const enCurso = rutinasEvaluadas.find((r) => r.estado === 'en_curso');
-    if (enCurso) {
-      return {
-        exito: false,
-        icono: 'radio-button-on' as IoniconName,
-        titulo: `${enCurso.rutina.nombre} en curso`,
-        cuerpo:
-          enCurso.seriesTotales > 0
-            ? `Llevas ${enCurso.seriesHechas}/${enCurso.seriesTotales} series registradas. Retómala cuando quieras.`
-            : 'Tienes una sesión activa abierta ahora mismo.',
-      };
-    }
-
-    if (objetivoSemanal > 0 && completadasSemanaCount >= objetivoSemanal) {
-      return {
-        exito: true,
-        icono: 'trophy' as IoniconName,
-        titulo: '¡Semana del plan completada al 100%!',
-        cuerpo: `Cumpliste las ${completadasSemanaCount} sesiones de ${planActivo?.nombre || 'tu plan'} esta semana.`,
-      };
-    }
-
-    const hechaHoy = rutinasEvaluadas.find(
-      (r) =>
-        r.estado === 'completada' &&
-        r.entrenamientoSemana?.fecha === actividad.fechaHoy
-    );
-    const proxima = rutinasEvaluadas.find((r) => r.estado === 'proxima');
-    if (hechaHoy) {
-      const tiempoHoy = formatearDuracion(hechaHoy.duracionSegundos, true);
-      const sigTexto = proxima
-        ? ` Próxima sesión: ${proxima.rutina.nombre} (${proxima.etiquetaDia.toLowerCase()}).`
-        : '';
-      return {
-        exito: true,
-        icono: 'sparkles' as IoniconName,
-        titulo: `Hoy cumpliste ${hechaHoy.rutina.nombre}${tiempoHoy ? ` (${tiempoHoy})` : ''}`,
-        cuerpo: `Llevas ${completadasSemanaCount} de ${objetivoSemanal} entrenos esta semana.${sigTexto}`,
-      };
-    }
-
-    if (proxima && proxima.fechaSugeridaISO === actividad.fechaHoy) {
-      return {
-        exito: false,
-        icono: 'flash' as IoniconName,
-        titulo: `Hoy toca ${proxima.rutina.nombre}`,
-        cuerpo: `${proxima.ejerciciosPlaneados.length} ejercicios preparados (${proxima.seriesTotales} series) para sumar la sesión ${completadasSemanaCount + 1}/${objetivoSemanal}.`,
-      };
-    }
-
-    const omitida = rutinasEvaluadas.find((r) => r.estado === 'omitida');
-    if (omitida) {
-      return {
-        exito: false,
-        icono: 'calendar-outline' as IoniconName,
-        titulo: `${omitida.rutina.nombre} quedó pendiente`,
-        cuerpo: proxima
-          ? `Estaba sugerida el ${omitida.etiquetaDia.toLowerCase()}. Puedes recuperarla hoy o seguir con ${proxima.rutina.nombre}.`
-          : `Estaba sugerida el ${omitida.etiquetaDia.toLowerCase()}. Aún estás a tiempo de completarla esta semana.`,
-      };
-    }
-
-    if (proxima) {
-      return {
-        exito: false,
-        icono: 'compass-outline' as IoniconName,
-        titulo: `Siguiente objetivo: ${proxima.rutina.nombre}`,
-        cuerpo: `Programada para ${proxima.etiquetaDia.toLowerCase()} · llevas ${completadasSemanaCount}/${objetivoSemanal} esta semana.`,
-      };
-    }
-
-    return null;
-  })();
-
-  // Filtros para Historial / Día / Semana
+  // Filtros para vista Historial completa
   const mapaPlanes = new Map<string, string>();
   actividad.entrenamientos.forEach((e) => {
     if (e.plan_id) {
@@ -1224,7 +903,7 @@ export default function DetalleActividadModal({
     return true;
   });
 
-  const irHistorial = (filtro = 'todos') => {
+  const irHistorialGlobal = (filtro = 'todos') => {
     vibrarBoton();
     setPlanFiltro(filtro);
     setPeriodo('todos');
@@ -1262,6 +941,37 @@ export default function DetalleActividadModal({
     }
   };
 
+  const manejarToqueRutina = (item: RutinaPlanEvaluada) => {
+    vibrarBoton();
+    if (item.estado === 'completada' && item.entrenamientoSemana) {
+      setSeleccionado(item.entrenamientoSemana);
+      return;
+    }
+    if (item.estado === 'en_curso' && onReanudarActiva) {
+      onClose();
+      setTimeout(() => onReanudarActiva(), 110);
+      return;
+    }
+    if (
+      item.registroSemana &&
+      !item.registroSemana.completado &&
+      item.fechaSugeridaISO === actividad.fechaHoy &&
+      onIniciarRutina
+    ) {
+      const reg = item.registroSemana;
+      onClose();
+      setTimeout(() => onIniciarRutina(reg), 110);
+      return;
+    }
+    if (item.fechaSugeridaISO && onIrADia) {
+      const destino = parseISO(item.fechaSugeridaISO);
+      if (isValid(destino)) {
+        onClose();
+        setTimeout(() => onIrADia(destino), 100);
+      }
+    }
+  };
+
   const mostrarListaGenerica =
     vista.tipo !== 'pendientes' && vista.tipo !== 'plan';
   const disponible = datos && datos.estadoHistorial !== 'sin_datos';
@@ -1286,10 +996,9 @@ export default function DetalleActividadModal({
           colors={[
             colorConAlpha(
               seleccionado ? noir.mint : colorPlan,
-              '22',
-              'rgba(92, 200, 255, 0.14)'
+              '1A',
+              'rgba(92, 200, 255, 0.1)'
             ),
-            'rgba(10, 12, 17, 0.45)',
             'rgba(4, 5, 7, 0)',
           ]}
           style={styles.haloSuperior}
@@ -1301,7 +1010,7 @@ export default function DetalleActividadModal({
             { maxWidth: contentMaxWidth, paddingHorizontal: gutter },
           ]}
         >
-          {/* CABECERA NOIR PEARL */}
+          {/* CABECERA LIMPIA */}
           <View style={styles.cabecera}>
             <Pressable
               accessibilityRole="button"
@@ -1319,54 +1028,15 @@ export default function DetalleActividadModal({
                     : 'close'
                 }
                 color={noir.text}
-                size={20}
+                size={19}
               />
             </Pressable>
 
-            <View style={styles.cabeceraTextos}>
-              <View style={styles.kickerFila}>
-                <View
-                  style={[
-                    styles.kickerPunto,
-                    {
-                      backgroundColor: seleccionado ? noir.mint : colorPlan,
-                    },
-                  ]}
-                />
-                <Text
-                  style={[
-                    styles.kickerTexto,
-                    { color: seleccionado ? noir.mint : noir.info },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {seleccionado
-                    ? 'LO QUE HICISTE · DESGLOSE'
-                    : vista.tipo === 'plan'
-                    ? `HASTA ${fechaCortaVisible(actividad.fechaHoy).toUpperCase()}`
-                    : 'REGISTRO DE ACTIVIDAD'}
-                </Text>
-              </View>
-              <Text style={styles.titulo} numberOfLines={1}>
-                {seleccionado
-                  ? seleccionado.rutina_nombre || 'Entrenamiento'
-                  : TITULO_VISTA[vista.tipo]}
-              </Text>
-            </View>
-
-            {!seleccionado && vista.tipo === 'plan' && planActivo && (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => irHistorial(planActivo.id)}
-                style={({ pressed }) => [
-                  styles.botonHistorialHeader,
-                  pressed && { opacity: 0.8 },
-                ]}
-              >
-                <Ionicons name="time-outline" size={14} color={noir.info} />
-                <Text style={styles.botonHistorialHeaderTexto}>Historial</Text>
-              </Pressable>
-            )}
+            <Text style={styles.titulo} numberOfLines={1}>
+              {seleccionado
+                ? seleccionado.rutina_nombre || 'Entrenamiento'
+                : TITULO_VISTA[vista.tipo]}
+            </Text>
           </View>
 
           <ScrollView
@@ -1392,55 +1062,33 @@ export default function DetalleActividadModal({
               <>
                 {!disponible && (
                   <View style={styles.avisoBanner}>
-                    <Ionicons
-                      name="cloud-offline-outline"
-                      size={16}
-                      color={noir.champagne}
-                    />
                     <Text style={styles.avisoTexto}>
-                      El historial todavía se está sincronizando.
-                    </Text>
-                  </View>
-                )}
-                {datos?.estadoHistorial === 'cache' && (
-                  <View style={styles.avisoBanner}>
-                    <Ionicons
-                      name="phone-portrait-outline"
-                      size={16}
-                      color={noir.champagne}
-                    />
-                    <Text style={styles.avisoTexto}>
-                      Mostrando datos guardados en caché local del dispositivo.
+                      Sincronizando historial…
                     </Text>
                   </View>
                 )}
 
                 {/* ═══════════════════════════════════════════════════════════
-                    VISTA PRINCIPAL: PLAN ACTIVO INTELIGENTE Y DINÁMICO
+                    VISTA PLAN ACTIVO (MINIMALISTA Y CERO REDUNDANCIA)
                    ═══════════════════════════════════════════════════════════ */}
                 {vista.tipo === 'plan' && (
                   <>
                     {!planActivo ? (
                       <View style={styles.estadoVacioCaja}>
-                        <Ionicons
-                          name="layers-outline"
-                          size={28}
-                          color={noir.muted}
-                        />
                         <Text style={styles.estadoVacioTitulo}>
-                          No tienes un plan activo seleccionado
+                          Sin plan activo
                         </Text>
                         <Text style={styles.estadoVacioSub}>
-                          Activa uno de tus planes en la pestaña Rutinas para ver tu
-                          progreso semanal, logros y sesiones sugeridas aquí.
+                          Activa un plan en la pestaña Rutinas para seguir tu
+                          semana aquí.
                         </Text>
                       </View>
                     ) : (
                       <>
-                        {/* 1. HERO CARD CON ANILLO, BARRA ANIMADA, MAPA L-D Y KPIS */}
+                        {/* 1. HERO COMPACTO */}
                         <Animated.View
                           entering={
-                            reducir ? undefined : FadeInDown.duration(280)
+                            reducir ? undefined : FadeInDown.duration(260)
                           }
                           style={styles.heroCard}
                         >
@@ -1448,10 +1096,9 @@ export default function DetalleActividadModal({
                             colors={[
                               colorConAlpha(
                                 colorPlan,
-                                '24',
-                                'rgba(92, 200, 255, 0.14)'
+                                '18',
+                                'rgba(92, 200, 255, 0.1)'
                               ),
-                              'rgba(18, 22, 32, 0.35)',
                               'rgba(12, 15, 22, 0)',
                             ]}
                             start={{ x: 0, y: 0 }}
@@ -1460,78 +1107,28 @@ export default function DetalleActividadModal({
                           />
 
                           <View style={styles.heroTopRow}>
-                            <View style={styles.heroIdentidad}>
-                              <View
-                                style={[
-                                  styles.heroIconoCaja,
-                                  {
-                                    backgroundColor: colorConAlpha(
-                                      colorPlan,
-                                      '20',
-                                      'rgba(92, 200, 255, 0.13)'
-                                    ),
-                                    borderColor: colorConAlpha(
-                                      colorPlan,
-                                      '55',
-                                      'rgba(92, 200, 255, 0.35)'
-                                    ),
-                                  },
-                                ]}
+                            <View style={styles.heroTitulos}>
+                              <Text
+                                style={styles.heroNombrePlan}
+                                numberOfLines={1}
                               >
-                                <Ionicons
-                                  name={iconoPlan}
-                                  size={21}
-                                  color={colorPlan}
-                                />
-                              </View>
-                              <View style={styles.heroTitulos}>
-                                <View style={styles.heroChipFila}>
-                                  <View
-                                    style={[
-                                      styles.heroPlanPill,
-                                      {
-                                        backgroundColor: colorConAlpha(
-                                          colorPlan,
-                                          '1C',
-                                          'rgba(92, 200, 255, 0.12)'
-                                        ),
-                                        borderColor: colorConAlpha(
-                                          colorPlan,
-                                          '48',
-                                          'rgba(92, 200, 255, 0.3)'
-                                        ),
-                                      },
-                                    ]}
-                                  >
-                                    <Text
-                                      style={[
-                                        styles.heroPlanPillTexto,
-                                        { color: colorPlan },
-                                      ]}
-                                    >
-                                      {objetivoSemanal > 0
-                                        ? `${objetivoSemanal} días / sem`
-                                        : `${datos?.rutinasPlan.length || 0} rutinas`}
-                                    </Text>
-                                  </View>
-                                  {!!planActivo.objetivo && (
-                                    <View style={styles.heroObjetivoPill}>
-                                      <Text
-                                        style={styles.heroObjetivoTexto}
-                                        numberOfLines={1}
-                                      >
-                                        {planActivo.objetivo}
-                                      </Text>
-                                    </View>
-                                  )}
-                                </View>
-                                <Text
-                                  style={styles.heroNombrePlan}
-                                  numberOfLines={2}
-                                >
-                                  {planActivo.nombre}
-                                </Text>
-                              </View>
+                                {planActivo.nombre}
+                              </Text>
+                              <Text
+                                style={styles.heroResumenLinea}
+                                numberOfLines={1}
+                              >
+                                <Text style={styles.heroResumenDestacado}>
+                                  {completadasSemanaCount} de {objetivoSemanal}
+                                </Text>{' '}
+                                esta semana
+                                {tiempoSemanaTexto
+                                  ? ` · ${tiempoSemanaTexto}`
+                                  : ''}
+                                {actividad.totalPlan > completadasSemanaCount
+                                  ? ` · ${actividad.totalPlan} total`
+                                  : ''}
+                              </Text>
                             </View>
 
                             <AnilloProgresoPlan
@@ -1541,40 +1138,7 @@ export default function DetalleActividadModal({
                             />
                           </View>
 
-                          {!!planActivo.descripcion && (
-                            <Text
-                              style={styles.heroDescripcion}
-                              numberOfLines={2}
-                            >
-                              {planActivo.descripcion}
-                            </Text>
-                          )}
-
-                          {/* Barra animada de progreso semanal */}
-                          <View style={styles.progresoBloque}>
-                            <View style={styles.progresoEtiquetas}>
-                              <Text style={styles.progresoLabelIzq}>
-                                Cumplimiento semanal
-                              </Text>
-                              <Text
-                                style={[
-                                  styles.progresoLabelDer,
-                                  progresoSemanaPct < 100 && { color: noir.info },
-                                ]}
-                              >
-                                {completadasSemanaCount} de {objetivoSemanal}{' '}
-                                completadas
-                              </Text>
-                            </View>
-                            <BarraProgresoAnimada
-                              porcentaje={progresoSemanaPct}
-                              color={
-                                progresoSemanaPct >= 100 ? noir.mint : noir.info
-                              }
-                            />
-                          </View>
-
-                          {/* Mapa semanal interactivo L M X J V S D */}
+                          {/* Tira semanal L-D */}
                           <View style={styles.semanaMapaFila}>
                             {actividad.dias.map((diaISO, idx) => {
                               const dObj = parseISO(diaISO);
@@ -1589,10 +1153,6 @@ export default function DetalleActividadModal({
                                   (r) => r.dia_sugerido === idx
                                 )
                               );
-                              const esOmitido =
-                                tieneRutinaSugerida &&
-                                !entrenoPlanDia &&
-                                diaISO < actividad.fechaHoy;
 
                               return (
                                 <Pressable
@@ -1611,11 +1171,10 @@ export default function DetalleActividadModal({
                                   style={({ pressed }) => [
                                     styles.diaCelda,
                                     entrenoPlanDia && styles.diaCeldaCompletada,
-                                    esOmitido && styles.diaCeldaOmitida,
                                     esHoyCelda &&
                                       !entrenoPlanDia &&
                                       styles.diaCeldaHoy,
-                                    pressed && { opacity: 0.78 },
+                                    pressed && { opacity: 0.76 },
                                   ]}
                                 >
                                   <Text
@@ -1628,18 +1187,12 @@ export default function DetalleActividadModal({
                                     {DIAS_SEMANA_ABREV[idx]}
                                   </Text>
                                   <Text style={styles.diaNumero}>{numDia}</Text>
-                                  <View style={styles.diaEstadoIconoWrap}>
+                                  <View style={styles.diaIndicadorWrap}>
                                     {entrenoPlanDia ? (
                                       <Ionicons
-                                        name="checkmark-circle"
-                                        size={13}
+                                        name="checkmark"
+                                        size={11}
                                         color={noir.mint}
-                                      />
-                                    ) : esOmitido ? (
-                                      <Ionicons
-                                        name="alert-circle"
-                                        size={12}
-                                        color={noir.champagne}
                                       />
                                     ) : tieneRutinaSugerida ? (
                                       <View style={styles.diaPuntoProgramado} />
@@ -1652,133 +1205,40 @@ export default function DetalleActividadModal({
                             })}
                           </View>
 
-                          {/* 3 KPIs inteligentes de lo que ya hiciste */}
-                          <View style={styles.kpisFila}>
-                            <View style={styles.kpiCaja}>
-                              <Text style={styles.kpiEtiqueta}>Esta semana</Text>
-                              <Text
-                                style={[
-                                  styles.kpiValor,
-                                  completadasSemanaCount > 0 && {
-                                    color: noir.mint,
-                                  },
-                                ]}
-                              >
-                                {completadasSemanaCount}/{objetivoSemanal}
-                              </Text>
-                              <Text style={styles.kpiSub}>
-                                {Math.max(0, objetivoSemanal - completadasSemanaCount) ===
-                                0
-                                  ? 'Meta cumplida'
-                                  : `Faltan ${Math.max(0, objetivoSemanal - completadasSemanaCount)}`}
-                              </Text>
-                            </View>
-
-                            <View style={styles.kpiCaja}>
-                              <Text style={styles.kpiEtiqueta}>Total del plan</Text>
-                              <Text style={styles.kpiValor}>
-                                {actividad.totalPlan}
-                              </Text>
-                              <Text style={styles.kpiSub}>
-                                {actividad.totalPlan === 1
-                                  ? 'sesión hecha'
-                                  : 'sesiones hechas'}
-                              </Text>
-                            </View>
-
-                            <View style={styles.kpiCaja}>
-                              <Text style={styles.kpiEtiqueta}>
-                                {segundosSemanaPlan > 0
-                                  ? 'Tiempo sem.'
-                                  : 'Media sesión'}
-                              </Text>
-                              <Text style={styles.kpiValor} numberOfLines={1}>
-                                {segundosSemanaPlan > 0
-                                  ? formatearDuracion(segundosSemanaPlan, true)
-                                  : promedioSegundosPlan > 0
-                                  ? formatearDuracion(promedioSegundosPlan, true)
-                                  : '—'}
-                              </Text>
-                              <Text style={styles.kpiSub} numberOfLines={1}>
-                                {segundosSemanaPlan > 0 && promedioSegundosPlan > 0
-                                  ? `Media ${formatearDuracion(promedioSegundosPlan, true)}`
-                                  : 'Tiempo efectivo'}
-                              </Text>
-                            </View>
-                          </View>
-
-                          {/* Coach Insight contextual */}
-                          {insightPlan && (
-                            <View
-                              style={[
-                                styles.insightCaja,
-                                insightPlan.exito && styles.insightCajaExito,
-                              ]}
-                            >
-                              <View style={styles.insightIcono}>
-                                <Ionicons
-                                  name={insightPlan.icono}
-                                  size={15}
-                                  color={
-                                    insightPlan.exito ? noir.mint : noir.info
-                                  }
-                                />
-                              </View>
-                              <Text style={styles.insightTexto}>
-                                <Text style={styles.insightDestacado}>
-                                  {insightPlan.titulo}.{' '}
-                                </Text>
-                                {insightPlan.cuerpo}
-                              </Text>
-                            </View>
-                          )}
-
-                          {/* Acción inteligente si faltan días sugeridos por agendar */}
+                          {/* Línea discreta solo si faltan días por agendar */}
                           {diasSinAgendarCount > 0 && (
-                            <View style={styles.programarBanner}>
-                              <View style={styles.programarTextoWrap}>
-                                <Text style={styles.programarTitulo}>
-                                  {diasSinAgendarCount}{' '}
-                                  {diasSinAgendarCount === 1
-                                    ? 'día pendiente sin agendar'
-                                    : 'días pendientes sin agendar'}
-                                </Text>
-                                <Text style={styles.programarSub}>
-                                  Añádelos automáticamente a tu semana actual
-                                </Text>
-                              </View>
+                            <View style={styles.agendarLinea}>
+                              <Text style={styles.agendarTexto}>
+                                {diasSinAgendarCount}{' '}
+                                {diasSinAgendarCount === 1
+                                  ? 'día pendiente sin agendar'
+                                  : 'días pendientes sin agendar'}
+                              </Text>
                               <Pressable
                                 accessibilityRole="button"
                                 disabled={agendandoSemana}
                                 onPress={programarRestoSemana}
                                 style={({ pressed }) => [
-                                  styles.programarBoton,
-                                  pressed && { opacity: 0.8 },
+                                  styles.agendarBtn,
+                                  pressed && { opacity: 0.78 },
                                 ]}
                               >
                                 {agendandoSemana ? (
                                   <ActivityIndicator
                                     size="small"
-                                    color="#EFE9FF"
+                                    color={noir.text}
                                   />
                                 ) : (
-                                  <>
-                                    <Ionicons
-                                      name="sparkles-outline"
-                                      size={13}
-                                      color="#EFE9FF"
-                                    />
-                                    <Text style={styles.programarBotonTexto}>
-                                      Agendar
-                                    </Text>
-                                  </>
+                                  <Text style={styles.agendarBtnTexto}>
+                                    Agendar
+                                  </Text>
                                 )}
                               </Pressable>
                             </View>
                           )}
                         </Animated.View>
 
-                        {/* 2. SELECTOR SEGMENTADO: RUTA SEMANAL vs LO QUE YA HICE */}
+                        {/* 2. PESTAÑAS LIMPIAS */}
                         <View style={styles.segmentosWrap}>
                           <Pressable
                             accessibilityRole="button"
@@ -1791,13 +1251,6 @@ export default function DetalleActividadModal({
                               tabPlan === 'semana' && styles.segmentoBtnActivo,
                             ]}
                           >
-                            <Ionicons
-                              name="calendar-clear-outline"
-                              size={14}
-                              color={
-                                tabPlan === 'semana' ? noir.info : noir.muted
-                              }
-                            />
                             <Text
                               style={[
                                 styles.segmentoTexto,
@@ -1805,75 +1258,34 @@ export default function DetalleActividadModal({
                                   styles.segmentoTextoActivo,
                               ]}
                             >
-                              Ruta semanal
+                              Esta semana
                             </Text>
-                            <View
-                              style={[
-                                styles.segmentoContador,
-                                tabPlan === 'semana' &&
-                                  styles.segmentoContadorActivo,
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.segmentoContadorTexto,
-                                  tabPlan === 'semana' &&
-                                    styles.segmentoContadorTextoActivo,
-                                ]}
-                              >
-                                {completadasSemanaCount}/{rutinasEvaluadas.length}
-                              </Text>
-                            </View>
                           </Pressable>
 
                           <Pressable
                             accessibilityRole="button"
                             onPress={() => {
                               vibrarBoton();
-                              setTabPlan('realizado');
+                              setTabPlan('historial');
                             }}
                             style={[
                               styles.segmentoBtn,
-                              tabPlan === 'realizado' && styles.segmentoBtnActivo,
+                              tabPlan === 'historial' && styles.segmentoBtnActivo,
                             ]}
                           >
-                            <Ionicons
-                              name="checkmark-done-circle-outline"
-                              size={15}
-                              color={
-                                tabPlan === 'realizado' ? noir.mint : noir.muted
-                              }
-                            />
                             <Text
                               style={[
                                 styles.segmentoTexto,
-                                tabPlan === 'realizado' &&
+                                tabPlan === 'historial' &&
                                   styles.segmentoTextoActivo,
                               ]}
                             >
-                              Lo que ya hice
+                              Historial ({entrenamientosDelPlan.length})
                             </Text>
-                            <View
-                              style={[
-                                styles.segmentoContador,
-                                tabPlan === 'realizado' &&
-                                  styles.segmentoContadorActivo,
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.segmentoContadorTexto,
-                                  tabPlan === 'realizado' &&
-                                    styles.segmentoContadorTextoActivo,
-                                ]}
-                              >
-                                {entrenamientosDelPlan.length}
-                              </Text>
-                            </View>
                           </Pressable>
                         </View>
 
-                        {/* 3A. PESTAÑA: RUTA SEMANAL DEL PLAN (CON LO YA HECHO DESTACADO) */}
+                        {/* 3A. RUTINAS DE LA SEMANA (LIMPIAS, TODAS DE UN VISTAZO) */}
                         {tabPlan === 'semana' ? (
                           <View style={styles.listaTarjetas}>
                             {rutinasEvaluadas.map((item, idx) => {
@@ -1881,73 +1293,35 @@ export default function DetalleActividadModal({
                                 rutina,
                                 estado,
                                 fechaSugeridaISO,
-                                etiquetaDia,
-                                relativoDia,
-                                entrenamientoSemana,
-                                registroSemana,
-                                vecesCompletadaPlan,
-                                ultimaSesionPrevia,
+                                diaCorto,
                                 duracionSegundos,
                                 seriesHechas,
                                 seriesTotales,
-                                ejerciciosPlaneados,
+                                totalEjercicios,
                                 logrosDestacados,
                               } = item;
 
-                              const expandida = rutinaExpandidaId === rutina.id;
                               const esCompletada = estado === 'completada';
                               const esEnCurso = estado === 'en_curso';
                               const esProxima = estado === 'proxima';
-                              const esOmitida = estado === 'omitida';
                               const esHoyRutina =
                                 fechaSugeridaISO === actividad.fechaHoy;
 
-                              const configEstado = esEnCurso
-                                ? {
-                                    texto: 'En curso',
-                                    color: noir.champagne,
-                                    estiloBadge: styles.estadoBadgeEnCurso,
-                                    pulso: true,
-                                  }
-                                : esCompletada
-                                ? {
-                                    texto: 'Completada',
-                                    color: noir.mint,
-                                    estiloBadge: styles.estadoBadgeCompletada,
-                                    pulso: false,
-                                  }
-                                : esProxima
-                                ? {
-                                    texto: esHoyRutina
-                                      ? 'Hoy · Siguiente'
-                                      : 'Próxima',
-                                    color: noir.info,
-                                    estiloBadge: styles.estadoBadgeProxima,
-                                    pulso: esHoyRutina,
-                                  }
-                                : esOmitida
-                                ? {
-                                    texto: 'Sin registrar',
-                                    color: noir.champagne,
-                                    estiloBadge: styles.estadoBadgeOmitida,
-                                    pulso: false,
-                                  }
-                                : {
-                                    texto: 'Programada',
-                                    color: noir.muted,
-                                    estiloBadge: styles.estadoBadgePendiente,
-                                    pulso: false,
-                                  };
-
-                              const textoDur = formatearDuracion(
-                                duracionSegundos,
-                                true
-                              );
-                              const fechaRealHecha =
-                                entrenamientoSemana?.fecha &&
-                                entrenamientoSemana.fecha !== fechaSugeridaISO
-                                  ? `Hecha el ${fechaCortaVisible(entrenamientoSemana.fecha)}`
-                                  : '';
+                              const textoDur = formatearDuracion(duracionSegundos);
+                              const metaPartes =
+                                esCompletada || esEnCurso
+                                  ? [
+                                      textoDur,
+                                      seriesTotales > 0
+                                        ? `${seriesHechas}/${seriesTotales} series`
+                                        : '',
+                                    ].filter(Boolean)
+                                  : [
+                                      `${totalEjercicios} ${totalEjercicios === 1 ? 'ejercicio' : 'ejercicios'}`,
+                                      seriesTotales > 0
+                                        ? `${seriesTotales} series`
+                                        : '',
+                                    ].filter(Boolean);
 
                               return (
                                 <Animated.View
@@ -1955,495 +1329,162 @@ export default function DetalleActividadModal({
                                   entering={
                                     reducir
                                       ? undefined
-                                      : FadeInDown.duration(280).delay(
-                                          Math.min(idx * 55, 250)
+                                      : FadeInDown.duration(250).delay(
+                                          Math.min(idx * 45, 200)
                                         )
                                   }
-                                  style={[
-                                    styles.rutinaCard,
-                                    esCompletada && styles.rutinaCardCompletada,
-                                    esEnCurso && styles.rutinaCardEnCurso,
-                                    esProxima && styles.rutinaCardProxima,
-                                    esOmitida && styles.rutinaCardOmitida,
-                                  ]}
                                 >
-                                  {/* Cabecera de la rutina */}
                                   <Pressable
                                     accessibilityRole="button"
-                                    onPress={() => {
-                                      vibrarBoton();
-                                      if (esCompletada && entrenamientoSemana) {
-                                        setSeleccionado(entrenamientoSemana);
-                                      } else {
-                                        setRutinaExpandidaId(
-                                          expandida ? null : rutina.id
-                                        );
-                                      }
-                                    }}
-                                    style={styles.rutinaTopRow}
+                                    onPress={() => manejarToqueRutina(item)}
+                                    style={({ pressed }) => [
+                                      styles.rutinaCard,
+                                      esCompletada &&
+                                        styles.rutinaCardCompletada,
+                                      esEnCurso && styles.rutinaCardEnCurso,
+                                      esProxima && styles.rutinaCardProxima,
+                                      pressed && {
+                                        opacity: 0.84,
+                                        transform: [{ scale: 0.99 }],
+                                      },
+                                    ]}
                                   >
-                                    <View style={styles.rutinaTituloWrap}>
-                                      <View style={styles.rutinaDiaFila}>
-                                        <Ionicons
-                                          name={
-                                            esCompletada
-                                              ? 'checkmark-circle'
-                                              : 'calendar-outline'
-                                          }
-                                          size={13}
-                                          color={
-                                            esCompletada
-                                              ? noir.mint
-                                              : esProxima
-                                              ? noir.info
-                                              : noir.muted
-                                          }
-                                        />
-                                        <Text style={styles.rutinaDiaTexto}>
-                                          {etiquetaDia}
-                                          {relativoDia ? ` · ${relativoDia}` : ''}
-                                          {fechaRealHecha
-                                            ? ` (${fechaRealHecha})`
-                                            : ''}
-                                        </Text>
-                                      </View>
-                                      <Text style={styles.rutinaNombre}>
+                                    <View style={styles.rutinaFilaPrincipal}>
+                                      <Text
+                                        style={styles.rutinaNombre}
+                                        numberOfLines={1}
+                                      >
                                         {rutina.nombre}
                                       </Text>
-                                    </View>
 
-                                    <View
-                                      style={[
-                                        styles.estadoBadge,
-                                        configEstado.estiloBadge,
-                                      ]}
-                                    >
-                                      {configEstado.pulso ? (
-                                        <PulsoVivo color={configEstado.color} />
-                                      ) : esCompletada ? (
-                                        <Ionicons
-                                          name="checkmark"
-                                          size={11}
-                                          color={noir.mint}
-                                        />
-                                      ) : null}
-                                      <Text
-                                        style={[
-                                          styles.estadoBadgeTexto,
-                                          { color: configEstado.color },
-                                        ]}
-                                      >
-                                        {configEstado.texto}
-                                      </Text>
-                                    </View>
-                                  </Pressable>
-
-                                  {/* Chips de métricas de la rutina */}
-                                  <View style={styles.metricasPillsFila}>
-                                    {esCompletada && !!textoDur && (
-                                      <View
-                                        style={[
-                                          styles.metricaPill,
-                                          styles.metricaPillExito,
-                                        ]}
-                                      >
-                                        <Ionicons
-                                          name="time-outline"
-                                          size={12}
-                                          color={noir.mint}
-                                        />
-                                        <Text style={styles.metricaPillTexto}>
-                                          {textoDur}
-                                        </Text>
-                                      </View>
-                                    )}
-
-                                    {(esCompletada || esEnCurso) &&
-                                      seriesTotales > 0 && (
-                                        <View
-                                          style={[
-                                            styles.metricaPill,
-                                            esCompletada &&
-                                              styles.metricaPillExito,
-                                          ]}
-                                        >
-                                          <Ionicons
-                                            name="layers-outline"
-                                            size={12}
-                                            color={
-                                              esCompletada
-                                                ? noir.mint
-                                                : noir.champagne
-                                            }
-                                          />
-                                          <Text style={styles.metricaPillTexto}>
-                                            {seriesHechas}/{seriesTotales} series (
-                                            {Math.round(
-                                              (seriesHechas / seriesTotales) * 100
-                                            )}
-                                            %)
-                                          </Text>
-                                        </View>
-                                      )}
-
-                                    {!esCompletada && !esEnCurso && (
-                                      <View style={styles.metricaPill}>
-                                        <Ionicons
-                                          name="barbell-outline"
-                                          size={12}
-                                          color={noir.info}
-                                        />
-                                        <Text style={styles.metricaPillTexto}>
-                                          {ejerciciosPlaneados.length}{' '}
-                                          {ejerciciosPlaneados.length === 1
-                                            ? 'ejercicio'
-                                            : 'ejercicios'}
-                                          {seriesTotales > 0
-                                            ? ` · ${seriesTotales} series`
-                                            : ''}
-                                        </Text>
-                                      </View>
-                                    )}
-
-                                    {vecesCompletadaPlan > 0 && (
-                                      <View style={styles.metricaPill}>
-                                        <Ionicons
-                                          name="repeat-outline"
-                                          size={12}
-                                          color={noir.platinum}
-                                        />
-                                        <Text style={styles.metricaPillTexto}>
-                                          {vecesCompletadaPlan}{' '}
-                                          {vecesCompletadaPlan === 1
-                                            ? 'vez hecha'
-                                            : 'veces hecha'}
-                                        </Text>
-                                      </View>
-                                    )}
-
-                                    {!esCompletada && ultimaSesionPrevia && (
-                                      <View style={styles.metricaPill}>
-                                        <Ionicons
-                                          name="sparkles-outline"
-                                          size={11.5}
-                                          color={noir.lavender}
-                                        />
-                                        <Text style={styles.metricaPillTexto}>
-                                          Última:{' '}
-                                          {fechaCortaVisible(
-                                            ultimaSesionPrevia.fecha
-                                          )}
-                                          {ultimaSesionPrevia.duracionSegundos
-                                            ? ` · ${formatearDuracion(ultimaSesionPrevia.duracionSegundos, true)}`
-                                            : ''}
-                                        </Text>
-                                      </View>
-                                    )}
-                                  </View>
-
-                                  {/* BLOQUE DESTACADO: LO QUE YA HICISTE EN ESTA RUTINA */}
-                                  {(esCompletada || esEnCurso) &&
-                                    logrosDestacados.length > 0 && (
-                                      <View style={styles.logrosCaja}>
-                                        <Text style={styles.logrosTitulo}>
-                                          {esEnCurso
-                                            ? 'Progreso registrado hasta ahora'
-                                            : 'Mejores marcas de esta sesión'}
-                                        </Text>
-                                        {logrosDestacados.map((logro) => (
+                                      <View style={styles.rutinaDerechaFila}>
+                                        {esCompletada ? (
                                           <View
-                                            key={logro.nombre}
-                                            style={styles.logroFila}
+                                            style={[
+                                              styles.estadoPill,
+                                              styles.estadoPillCompletada,
+                                            ]}
                                           >
-                                            <Text
-                                              style={styles.logroEjercicio}
-                                              numberOfLines={1}
-                                            >
-                                              {logro.nombre}
-                                            </Text>
-                                            <Text style={styles.logroMarca}>
-                                              {logro.marca}
-                                            </Text>
-                                          </View>
-                                        ))}
-                                      </View>
-                                    )}
-
-                                  {/* Vista previa de ejercicios en rutinas pendientes */}
-                                  {!esCompletada &&
-                                    ejerciciosPlaneados.length > 0 && (
-                                      <View style={styles.ejerciciosPreviewFila}>
-                                        {(expandida
-                                          ? ejerciciosPlaneados
-                                          : ejerciciosPlaneados.slice(0, 3)
-                                        ).map((nombreEj, ejIdx) => (
-                                          <View
-                                            key={`${rutina.id}_ej_${ejIdx}`}
-                                            style={styles.ejercicioChip}
-                                          >
-                                            <Text
-                                              style={styles.ejercicioChipTexto}
-                                              numberOfLines={1}
-                                            >
-                                              {nombreEj}
-                                            </Text>
-                                          </View>
-                                        ))}
-                                        {ejerciciosPlaneados.length > 3 && (
-                                          <Pressable
-                                            accessibilityRole="button"
-                                            onPress={() => {
-                                              vibrarBoton();
-                                              setRutinaExpandidaId(
-                                                expandida ? null : rutina.id
-                                              );
-                                            }}
-                                            style={styles.ejercicioChip}
-                                          >
+                                            <Ionicons
+                                              name="checkmark"
+                                              size={11}
+                                              color={noir.mint}
+                                            />
                                             <Text
                                               style={[
-                                                styles.ejercicioChipTexto,
+                                                styles.estadoPillTexto,
+                                                { color: noir.mint },
+                                              ]}
+                                            >
+                                              {diaCorto}
+                                            </Text>
+                                          </View>
+                                        ) : esEnCurso ? (
+                                          <View
+                                            style={[
+                                              styles.estadoPill,
+                                              styles.estadoPillEnCurso,
+                                            ]}
+                                          >
+                                            <PulsoVivo color={noir.champagne} />
+                                            <Text
+                                              style={[
+                                                styles.estadoPillTexto,
+                                                { color: noir.champagne },
+                                              ]}
+                                            >
+                                              En curso
+                                            </Text>
+                                          </View>
+                                        ) : esProxima ? (
+                                          <View
+                                            style={[
+                                              styles.estadoPill,
+                                              styles.estadoPillProxima,
+                                            ]}
+                                          >
+                                            {esHoyRutina && (
+                                              <PulsoVivo color={noir.info} />
+                                            )}
+                                            <Text
+                                              style={[
+                                                styles.estadoPillTexto,
                                                 { color: noir.info },
                                               ]}
                                             >
-                                              {expandida
-                                                ? 'Ver menos'
-                                                : `+${ejerciciosPlaneados.length - 3} más`}
+                                              {esHoyRutina
+                                                ? 'Hoy'
+                                                : `Siguiente · ${diaCorto}`}
                                             </Text>
-                                          </Pressable>
-                                        )}
-                                      </View>
-                                    )}
-
-                                  {/* Acciones inteligentes por estado */}
-                                  <View style={styles.rutinaAccionesFila}>
-                                    {esCompletada && entrenamientoSemana ? (
-                                      <>
-                                        <Pressable
-                                          accessibilityRole="button"
-                                          onPress={() => {
-                                            vibrarBoton();
-                                            setSeleccionado(entrenamientoSemana);
-                                          }}
-                                          style={({ pressed }) => [
-                                            styles.accionPrimariaBtn,
-                                            styles.accionPrimariaBtnExito,
-                                            pressed && { opacity: 0.82 },
-                                          ]}
-                                        >
-                                          <Ionicons
-                                            name="analytics-outline"
-                                            size={14}
-                                            color={noir.mint}
-                                          />
-                                          <Text style={styles.accionPrimariaTexto}>
-                                            Ver lo que hice
-                                          </Text>
-                                        </Pressable>
-
-                                        {registroSemana &&
-                                          onVerResumenRegistro && (
-                                            <Pressable
-                                              accessibilityRole="button"
-                                              onPress={() => {
-                                                vibrarBoton();
-                                                onClose();
-                                                setTimeout(
-                                                  () =>
-                                                    onVerResumenRegistro(
-                                                      registroSemana
-                                                    ),
-                                                  120
-                                                );
-                                              }}
-                                              style={({ pressed }) => [
-                                                styles.accionSecundariaBtn,
-                                                pressed && { opacity: 0.8 },
-                                              ]}
-                                            >
-                                              <Ionicons
-                                                name="trophy-outline"
-                                                size={13.5}
-                                                color={noir.platinum}
-                                              />
-                                              <Text
-                                                style={styles.accionSecundariaTexto}
-                                              >
-                                                Resumen
-                                              </Text>
-                                            </Pressable>
-                                          )}
-                                      </>
-                                    ) : esEnCurso && onReanudarActiva ? (
-                                      <Pressable
-                                        accessibilityRole="button"
-                                        onPress={() => {
-                                          vibrarBoton();
-                                          onClose();
-                                          setTimeout(
-                                            () => onReanudarActiva(),
-                                            120
-                                          );
-                                        }}
-                                        style={({ pressed }) => [
-                                          styles.accionPrimariaBtn,
-                                          styles.accionPrimariaBtnEnCurso,
-                                          pressed && { opacity: 0.82 },
-                                        ]}
-                                      >
-                                        <Ionicons
-                                          name="play"
-                                          size={14}
-                                          color={noir.champagne}
-                                        />
-                                        <Text style={styles.accionPrimariaTexto}>
-                                          Reanudar sesión
-                                        </Text>
-                                      </Pressable>
-                                    ) : (
-                                      <>
-                                        {ultimaSesionPrevia ? (
-                                          <Pressable
-                                            accessibilityRole="button"
-                                            onPress={() => {
-                                              vibrarBoton();
-                                              setSeleccionado(ultimaSesionPrevia);
-                                            }}
-                                            style={({ pressed }) => [
-                                              styles.accionSecundariaBtn,
-                                              pressed && { opacity: 0.8 },
-                                            ]}
-                                          >
-                                            <Ionicons
-                                              name="time-outline"
-                                              size={13.5}
-                                              color={noir.platinum}
-                                            />
-                                            <Text
-                                              style={styles.accionSecundariaTexto}
-                                            >
-                                              Ver última vez
-                                            </Text>
-                                          </Pressable>
+                                          </View>
                                         ) : (
-                                          <View />
+                                          <Text style={styles.diaPlanoTexto}>
+                                            {diaCorto}
+                                          </Text>
                                         )}
 
-                                        {registroSemana &&
-                                        !registroSemana.completado &&
-                                        esHoyRutina &&
-                                        onIniciarRutina ? (
-                                          <Pressable
-                                            accessibilityRole="button"
-                                            onPress={() => {
-                                              vibrarBoton();
-                                              onClose();
-                                              setTimeout(
-                                                () =>
-                                                  onIniciarRutina(registroSemana),
-                                                120
-                                              );
-                                            }}
-                                            style={({ pressed }) => [
-                                              styles.accionPrimariaBtn,
-                                              pressed && { opacity: 0.82 },
-                                            ]}
-                                          >
-                                            <Ionicons
-                                              name="play"
-                                              size={13.5}
-                                              color={noir.info}
-                                            />
-                                            <Text
-                                              style={styles.accionPrimariaTexto}
-                                            >
-                                              Empezar hoy
-                                            </Text>
-                                          </Pressable>
-                                        ) : fechaSugeridaISO && onIrADia ? (
-                                          <Pressable
-                                            accessibilityRole="button"
-                                            onPress={() => {
-                                              const destino =
-                                                parseISO(fechaSugeridaISO);
-                                              if (!isValid(destino)) return;
-                                              vibrarBoton();
-                                              onClose();
-                                              setTimeout(
-                                                () => onIrADia(destino),
-                                                100
-                                              );
-                                            }}
-                                            style={({ pressed }) => [
-                                              styles.accionSecundariaBtn,
-                                              esProxima &&
-                                                styles.accionPrimariaBtn,
-                                              pressed && { opacity: 0.82 },
-                                            ]}
-                                          >
-                                            <Text
-                                              style={
-                                                esProxima
-                                                  ? styles.accionPrimariaTexto
-                                                  : styles.accionSecundariaTexto
-                                              }
-                                            >
-                                              Ir al día
-                                            </Text>
-                                            <Ionicons
-                                              name="arrow-forward"
-                                              size={13}
-                                              color={
-                                                esProxima
-                                                  ? noir.info
-                                                  : noir.platinum
-                                              }
-                                            />
-                                          </Pressable>
-                                        ) : null}
-                                      </>
+                                        <Ionicons
+                                          name="chevron-forward"
+                                          size={16}
+                                          color={noir.muted2}
+                                        />
+                                      </View>
+                                    </View>
+
+                                    {metaPartes.length > 0 && (
+                                      <Text style={styles.rutinaMetaLinea}>
+                                        {metaPartes.join(' · ')}
+                                      </Text>
                                     )}
-                                  </View>
+
+                                    {(esCompletada || esEnCurso) &&
+                                      logrosDestacados.length > 0 && (
+                                        <Text
+                                          style={styles.rutinaLogrosLinea}
+                                          numberOfLines={1}
+                                        >
+                                          {logrosDestacados.map((l, i) => (
+                                            <React.Fragment key={l.nombre}>
+                                              {i > 0 ? '  ·  ' : ''}
+                                              {l.nombreCorto}{' '}
+                                              <Text
+                                                style={styles.rutinaLogroMarca}
+                                              >
+                                                {l.marca}
+                                              </Text>
+                                            </React.Fragment>
+                                          ))}
+                                        </Text>
+                                      )}
+                                  </Pressable>
                                 </Animated.View>
                               );
                             })}
                           </View>
                         ) : (
-                          /* 3B. PESTAÑA: LO QUE YA HICE CON ESTE PLAN */
+                          /* 3B. HISTORIAL DEL PLAN */
                           <View style={styles.listaTarjetas}>
-                            <View style={styles.seccionCabeceraFila}>
-                              <Text style={styles.seccionKicker}>
-                                Sesiones completadas del plan
-                              </Text>
-                              <Pressable
-                                accessibilityRole="button"
-                                onPress={() => irHistorial(planActivo.id)}
-                              >
-                                <Text
-                                  style={[
-                                    styles.seccionSub,
-                                    { color: noir.info },
-                                  ]}
-                                >
-                                  Filtrar por fechas →
+                            {entrenamientosDelPlan.length > 4 && (
+                              <View style={styles.seccionCabeceraFila}>
+                                <Text style={styles.seccionKicker}>
+                                  Sesiones completadas
                                 </Text>
-                              </Pressable>
-                            </View>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  onPress={() => irHistorialGlobal(planActivo.id)}
+                                >
+                                  <Text style={styles.seccionLink}>
+                                    Filtrar fechas
+                                  </Text>
+                                </Pressable>
+                              </View>
+                            )}
 
                             {entrenamientosDelPlan.length === 0 ? (
                               <View style={styles.estadoVacioCaja}>
-                                <Ionicons
-                                  name="barbell-outline"
-                                  size={26}
-                                  color={noir.muted}
-                                />
-                                <Text style={styles.estadoVacioTitulo}>
-                                  Aún no hay sesiones completadas
-                                </Text>
                                 <Text style={styles.estadoVacioSub}>
-                                  En cuanto finalices tu primer entrenamiento de{' '}
-                                  {planActivo.nombre}, verás aquí tu registro
-                                  cronológico y evolución de cargas.
+                                  Aún no hay entrenamientos finalizados en este
+                                  plan.
                                 </Text>
                               </View>
                             ) : (
@@ -2463,14 +1504,14 @@ export default function DetalleActividadModal({
                             {entrenamientosDelPlan.length > limite && (
                               <Pressable
                                 accessibilityRole="button"
-                                style={styles.accionSecundariaBtn}
+                                style={styles.botonMas}
                                 onPress={() => {
                                   vibrarBoton();
                                   setLimite(limite + 30);
                                 }}
                               >
-                                <Text style={styles.accionSecundariaTexto}>
-                                  Mostrar más sesiones
+                                <Text style={styles.botonMasTexto}>
+                                  Mostrar más
                                 </Text>
                               </Pressable>
                             )}
@@ -2486,9 +1527,6 @@ export default function DetalleActividadModal({
                    ═══════════════════════════════════════════════════════════ */}
                 {vista.tipo === 'semana' && (
                   <View style={styles.listaTarjetas}>
-                    <Text style={styles.seccionKicker}>
-                      {actividad.diasSemana} de 7 días entrenados esta semana
-                    </Text>
                     {actividad.dias.map((d) => {
                       const hecho = actividad.fechas.has(d);
                       const futuro = d > actividad.fechaHoy;
@@ -2503,10 +1541,9 @@ export default function DetalleActividadModal({
                           style={({ pressed }) => [
                             styles.filaDiaSemana,
                             hecho && {
-                              borderColor: 'rgba(63, 242, 176, 0.3)',
-                              backgroundColor: 'rgba(14, 24, 21, 0.88)',
+                              borderColor: 'rgba(63, 242, 176, 0.25)',
                             },
-                            futuro && { opacity: 0.5 },
+                            futuro && { opacity: 0.45 },
                             pressed && { opacity: 0.8 },
                           ]}
                           onPress={() => {
@@ -2519,20 +1556,18 @@ export default function DetalleActividadModal({
                           <Ionicons
                             name={hecho ? 'checkmark-circle' : 'ellipse-outline'}
                             color={hecho ? noir.mint : noir.muted2}
-                            size={19}
+                            size={18}
                           />
                           <Text style={[styles.sesionNombre, styles.flex]}>
                             {fechaVisible(d)}
                           </Text>
                           <Text style={styles.sesionMeta}>
-                            {futuro
-                              ? 'Próximo'
-                              : `${sesionesDia} ${sesionesDia === 1 ? 'sesión' : 'sesiones'}`}
+                            {futuro ? '' : `${sesionesDia}`}
                           </Text>
                           {!futuro && (
                             <Ionicons
                               name="chevron-forward"
-                              color={noir.muted}
+                              color={noir.muted2}
                               size={16}
                             />
                           )}
@@ -2544,16 +1579,10 @@ export default function DetalleActividadModal({
 
                 {vista.tipo === 'pendientes' && (
                   <View style={styles.listaTarjetas}>
-                    <Text style={styles.heroNombrePlan}>
-                      {planActivo ? planActivo.nombre : 'Sin plan activo'}
-                    </Text>
                     {planActivo && actividad.pendientes.length === 0 && (
                       <View style={styles.detalleResumenCard}>
                         <Text style={styles.detalleFechaTexto}>
-                          ✓ SEMANA AL DÍA
-                        </Text>
-                        <Text style={styles.detalleNotaTexto}>
-                          No quedan días sugeridos pendientes en esta semana.
+                          ✓ No quedan sesiones pendientes esta semana
                         </Text>
                       </View>
                     )}
@@ -2572,30 +1601,13 @@ export default function DetalleActividadModal({
                         </Text>
                       </View>
                     ))}
-                    {actividad.omitidos.length > 0 && (
-                      <View style={styles.avisoBanner}>
-                        <Ionicons
-                          name="alert-circle-outline"
-                          size={16}
-                          color={noir.champagne}
-                        />
-                        <Text style={styles.avisoTexto}>
-                          Días sugeridos anteriores sin sesión:{' '}
-                          {actividad.omitidos.map(fechaCortaVisible).join(' · ')}
-                        </Text>
-                      </View>
-                    )}
                   </View>
                 )}
 
                 {mostrarListaGenerica && (
                   <>
                     {vista.tipo === 'historial' && (
-                      <View style={{ gap: 10 }}>
-                        <Text style={styles.sesionMeta}>
-                          {actividad.entrenamientos.length} sesiones completadas ·{' '}
-                          {actividad.fechas.size} días entrenados en total
-                        </Text>
+                      <View style={{ gap: 8 }}>
                         <ScrollView
                           horizontal
                           showsHorizontalScrollIndicator={false}
@@ -2658,68 +1670,45 @@ export default function DetalleActividadModal({
                           </View>
                         )}
 
-                        {periodo === 'rango' && !rangoValido && (
-                          <View style={styles.avisoBanner}>
-                            <Ionicons
-                              name="warning-outline"
-                              size={15}
-                              color={noir.champagne}
-                            />
-                            <Text style={styles.avisoTexto}>
-                              Introduce fechas válidas en formato AAAA-MM-DD.
-                            </Text>
-                          </View>
-                        )}
-
-                        <ScrollView
-                          horizontal
-                          showsHorizontalScrollIndicator={false}
-                          contentContainerStyle={styles.chipsScroll}
-                        >
-                          {[
-                            ['todos', 'Todos los planes'],
-                            ['sin_plan', 'Sin plan'],
-                            ...planes,
-                          ].map(([id, nombre]) => (
-                            <Pressable
-                              key={id}
-                              accessibilityRole="button"
-                              style={[
-                                styles.filtroChip,
-                                planFiltro === id && styles.filtroChipActivo,
-                              ]}
-                              onPress={() => {
-                                vibrarBoton();
-                                setPlanFiltro(id);
-                                setLimite(30);
-                              }}
-                            >
-                              <Text
+                        {planes.length > 1 && (
+                          <ScrollView
+                            horizontal
+                            showsHorizontalScrollIndicator={false}
+                            contentContainerStyle={styles.chipsScroll}
+                          >
+                            {[
+                              ['todos', 'Todos'],
+                              ['sin_plan', 'Sin plan'],
+                              ...planes,
+                            ].map(([id, nombre]) => (
+                              <Pressable
+                                key={id}
+                                accessibilityRole="button"
                                 style={[
-                                  styles.filtroChipTexto,
-                                  planFiltro === id &&
-                                    styles.filtroChipTextoActivo,
+                                  styles.filtroChip,
+                                  planFiltro === id && styles.filtroChipActivo,
                                 ]}
+                                onPress={() => {
+                                  vibrarBoton();
+                                  setPlanFiltro(id);
+                                  setLimite(30);
+                                }}
                               >
-                                {nombre}
-                              </Text>
-                            </Pressable>
-                          ))}
-                        </ScrollView>
+                                <Text
+                                  style={[
+                                    styles.filtroChipTexto,
+                                    planFiltro === id &&
+                                      styles.filtroChipTextoActivo,
+                                  ]}
+                                >
+                                  {nombre}
+                                </Text>
+                              </Pressable>
+                            ))}
+                          </ScrollView>
+                        )}
                       </View>
                     )}
-
-                    <View style={styles.seccionCabeceraFila}>
-                      <Text style={styles.seccionKicker}>
-                        {vista.tipo === 'dia' && vista.fecha
-                          ? fechaVisible(vista.fecha)
-                          : 'Entrenamientos realizados'}
-                      </Text>
-                      <Text style={styles.seccionSub}>
-                        {listaFiltrada.length}{' '}
-                        {listaFiltrada.length === 1 ? 'sesión' : 'sesiones'}
-                      </Text>
-                    </View>
 
                     <View style={styles.listaTarjetas}>
                       {listaFiltrada.slice(0, limite).map((item, idx) => (
@@ -2727,6 +1716,7 @@ export default function DetalleActividadModal({
                           key={item.id}
                           item={item}
                           referenciaISO={actividad.fechaHoy}
+                          mostrarPlan={planFiltro === 'todos'}
                           indice={idx}
                           onPress={() => setSeleccionado(item)}
                         />
@@ -2736,31 +1726,20 @@ export default function DetalleActividadModal({
                     {listaFiltrada.length > limite && (
                       <Pressable
                         accessibilityRole="button"
-                        style={styles.accionSecundariaBtn}
+                        style={styles.botonMas}
                         onPress={() => {
                           vibrarBoton();
                           setLimite(limite + 30);
                         }}
                       >
-                        <Text style={styles.accionSecundariaTexto}>
-                          Mostrar más
-                        </Text>
+                        <Text style={styles.botonMasTexto}>Mostrar más</Text>
                       </Pressable>
                     )}
 
                     {!listaFiltrada.length && disponible && (
                       <View style={styles.estadoVacioCaja}>
-                        <Ionicons
-                          name="search-outline"
-                          size={24}
-                          color={noir.muted}
-                        />
-                        <Text style={styles.estadoVacioTitulo}>
-                          Sin entrenamientos en este filtro
-                        </Text>
                         <Text style={styles.estadoVacioSub}>
-                          Prueba cambiando el rango de fechas o seleccionando otro
-                          plan.
+                          Sin entrenamientos en este periodo.
                         </Text>
                       </View>
                     )}
