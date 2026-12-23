@@ -45,6 +45,7 @@ import {
   reemplazarEjercicioEnRutina,
 } from '../../servicios/rutinas';
 import { emitirCambioDatos } from '../../utilidades/sincronizacion';
+import { admiteAvisoEntrenamiento, enviarAvisoEntrenamiento } from '../../utilidades/avisoEntrenamiento';
 import { seguro, mostrarMensaje } from '../../utilidades/errores';
 import { parsearEjercicioInfo } from '../../utilidades/ejercicios';
 import { ordenarPorOrdenSesion, reordenarEjercicios } from '../../utilidades/reordenar';
@@ -869,7 +870,7 @@ export default function EjecutarEntrenamientoModal({
       ejercicioActivoIndexRef.current = indiceRestaurado;
       setEjercicioActivoIndex(indiceRestaurado);
       // Guardar borrador inicial solo si la sesión está en curso o nueva (no en modo resumen)
-      if (!esModoResumen) {
+      if (!esModoResumen && (borradorPrevio || modoReanudar)) {
         const nombreRutina = registro.rutina_nombre || registro.rutinas?.nombre || 'Entrenamiento';
         await guardarBorradorSesion(registro.id, {
           nombreRutina,
@@ -983,21 +984,14 @@ export default function EjecutarEntrenamientoModal({
           setEnLobby(false);
           setResumenVisible(true);
         }
-      } else {
-        // Inicializar / Restaurar Timer de la Sesión
+      } else if (borradorPrevio || modoReanudar) {
+        // Restaurar únicamente una sesión que ya se inició.
         const timerState = await obtenerOIniciarTimer(registro.id);
         if (!cancelado) {
           setEstadoTimer(timerState);
           const segs = calcularSegundosTranscurridos(timerState);
           setSegundosTranscurridos(segs);
-          // Si ya han pasado más de 5 segundos, había progreso guardado, o se viene de reanudar → salta lobby
-          const algunaCompletada = parsedEjercicios.some((ej) => ej.series.some((s) => s.completado));
-          const tieneBorrador = Boolean(borradorPrevio && borradorPrevio.ejerciciosState && borradorPrevio.ejerciciosState.length > 0);
-          if (modoReanudar || segs > 5 || algunaCompletada || tieneBorrador) {
-            setEnLobby(false);
-          } else {
-            setEnLobby(true);
-          }
+          setEnLobby(false);
         }
       }
     };
@@ -1241,6 +1235,13 @@ export default function EjecutarEntrenamientoModal({
     setFocusTeclado(null);
     await seguro(async () => {
       const st = await obtenerOIniciarTimer(registro.id);
+        await guardarBorradorSesion(registro.id, {
+          nombreRutina: registro.rutina_nombre || registro.rutinas?.nombre || 'Entrenamiento',
+          fechaISO: registro.fecha,
+          notasSesion,
+          ejerciciosState: ejerciciosStateActualRef.current,
+          ejercicioActivoIndex: ejercicioActivoIndexRef.current,
+        });
       setEstadoTimer(st);
       setSegundosTranscurridos(calcularSegundosTranscurridos(st));
       setEnLobby(false);
@@ -3149,6 +3150,30 @@ export default function EjecutarEntrenamientoModal({
                       )}
                     </Pressable>
                     <View style={styles.focusHeaderActions}>
+                      {admiteAvisoEntrenamiento() && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Enviar instantánea al bloqueo"
+                          onPress={async () => {
+                            const resultado = await enviarAvisoEntrenamiento({
+                              registroId: registro.id,
+                              nombre: registro.rutina_nombre || registro.rutinas?.nombre || 'Entrenamiento',
+                              tiempo: formatearTiempo(segundosTranscurridos),
+                              completadas: totalSeriesCompletadas,
+                              total: totalSeriesEnSesion,
+                              pausado: Boolean(estadoTimer?.pausado),
+                            });
+                            mostrarMensaje('Aviso de entrenamiento', resultado === 'enviado'
+                              ? 'Se envió una instantánea del progreso actual.'
+                              : resultado === 'denegado' ? 'Revisa los permisos de notificaciones de RutinIA.'
+                              : 'No se pudo enviar. En iPhone, instala RutinIA en la pantalla de inicio y revisa los permisos.');
+                          }}
+                          style={styles.focusTimerIconBtn}
+                          hitSlop={6}
+                        >
+                          <Ionicons name="notifications-outline" size={15} color={noir.platinum} />
+                        </Pressable>
+                      )}
                       <Pressable
                         onPress={togglePausaTimer}
                         style={[

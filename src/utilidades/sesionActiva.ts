@@ -183,8 +183,8 @@ export async function obtenerSesionActivaInfo(): Promise<SesionActivaInfo | null
     let seriesCompletadas = 0;
     let totalSeries = 0;
     borrador.ejerciciosState.forEach((ej) => {
-      totalSeries += ej.series.length;
-      seriesCompletadas += ej.series.filter((s) => s.completado).length;
+      totalSeries += ej.series.filter((s) => s.estado !== 'no_hecha').length;
+      seriesCompletadas += ej.series.filter((s) => s.completado && s.estado !== 'no_hecha').length;
     });
 
     return {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect, useIsFocused } from 'expo-router';
+import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo-router';
 import Head from 'expo-router/head';
 import { Ionicons } from '@expo/vector-icons';
 import { format, isSameDay, parseISO, subDays } from 'date-fns';
@@ -98,6 +98,8 @@ export default function Semana() {
   const densidadMovil = width < 500 && height < 860;
   const tabBottomPadding = tabBarHeight + 8;
   const isFocused = useIsFocused();
+  const { reanudarSesion } = useLocalSearchParams<{ reanudarSesion?: string }>();
+  const solicitudReanudada = useRef<string | null>(null);
   const [ref, setRef] = useState(new Date());
   const [diaActivo, setDiaActivo] = useState(new Date());
   const [registros, setRegistros] = useState<Registro[]>([]);
@@ -238,7 +240,7 @@ export default function Semana() {
     cargarActividad();
   }, [cargarActividad]));
 
-  const reanudarPartidaEnCurso = () => {
+  const reanudarPartidaEnCurso = useCallback(() => {
     if (!sesionActivaInfo) return;
     const targetSesion = sesionActivaInfo;
     setModoReanudar(true);
@@ -246,7 +248,7 @@ export default function Semana() {
     // 2. Esperar al desmonte del modal y luego buscar el registro
     setTimeout(async () => {
       try {
-        const regs = await registrosDeRango(targetSesion.fechaISO, targetSesion.fechaISO);
+        const regs = await registrosDeRango(targetSesion.fechaISO, targetSesion.fechaISO).catch(() => []);
         let reg = regs.find((r) => r.id === targetSesion.registroId) || null;
 
         // Fallback 1: Buscar en los registros ya cargados en memoria
@@ -296,7 +298,29 @@ export default function Semana() {
         setSesionActivaInfo(null);
       }
     }, 150);
-  };
+  }, [sesionActivaInfo, registros]);
+
+  useEffect(() => {
+    if (!reanudarSesion) {
+      solicitudReanudada.current = null;
+      return;
+    }
+    if (!isFocused || solicitudReanudada.current === reanudarSesion) return;
+    let cancelado = false;
+    obtenerSesionActivaInfo().then((activa) => {
+      if (cancelado) return;
+      if (activa?.registroId !== reanudarSesion) {
+        router.setParams({ reanudarSesion: undefined });
+      } else if (sesionActivaInfo?.registroId !== reanudarSesion) {
+        setSesionActivaInfo(activa);
+      } else {
+        solicitudReanudada.current = reanudarSesion;
+        router.setParams({ reanudarSesion: undefined });
+        reanudarPartidaEnCurso();
+      }
+    });
+    return () => { cancelado = true; };
+  }, [isFocused, reanudarSesion, sesionActivaInfo, reanudarPartidaEnCurso]);
 
   // Registros del Día Activo
   const semanaLista = rangoCargado === `${obtenerNamespaceDatos()}|${inicioSemanaISO}_${finSemanaISO}`;
