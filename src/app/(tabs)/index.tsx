@@ -577,7 +577,21 @@ export default function Semana() {
             />
           </View>
           {vistaActividad && (
-            <DetalleActividadModal vistaInicial={vistaActividad} datos={datosActividad} hoy={diaActivo} onClose={() => setVistaActividad(null)} />
+            <DetalleActividadModal
+              vistaInicial={vistaActividad}
+              datos={datosActividad}
+              hoy={diaActivo}
+              registrosSemana={registrosSemana}
+              sesionActivaInfo={sesionActivaInfo}
+              onClose={() => setVistaActividad(null)}
+              onIrADia={(fechaDestino) => {
+                setDiaActivo(fechaDestino);
+                setRef(fechaDestino);
+              }}
+              onIniciarRutina={abrirEjecutarRutina}
+              onReanudarActiva={reanudarPartidaEnCurso}
+              onVerResumenRegistro={abrirVerResumenRutina}
+            />
           )}
 
           {/* Actividades y estados del día seleccionado */}
