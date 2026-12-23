@@ -105,6 +105,86 @@ export const LISTA_EQUIPAMIENTOS: EquipamientoItem[] = [
   { id: 'ez-bar', nombre: 'Barra Z' },
 ];
 
+export interface RegionMuscular {
+  id: string;
+  nombre: string;
+  icono: string;
+  color: string;
+  grupos: string[];
+}
+
+/** Agrupación anatómica de los grupos musculares para explorar el catálogo. */
+export const REGIONES_MUSCULARES: RegionMuscular[] = [
+  {
+    id: 'torso',
+    nombre: 'Torso',
+    icono: 'body-outline',
+    color: '#5CC8FF',
+    grupos: ['pectorals', 'delts', 'lats', 'upper-back', 'traps'],
+  },
+  {
+    id: 'brazos',
+    nombre: 'Brazos',
+    icono: 'barbell-outline',
+    color: '#B394FF',
+    grupos: ['biceps', 'triceps', 'forearms'],
+  },
+  {
+    id: 'piernas',
+    nombre: 'Piernas y cadera',
+    icono: 'walk-outline',
+    color: '#FFC15C',
+    grupos: [
+      'quads',
+      'hamstrings',
+      'glutes',
+      'abductors',
+      'adductors',
+      'calves',
+    ],
+  },
+  {
+    id: 'core',
+    nombre: 'Core y cardio',
+    icono: 'shield-outline',
+    color: '#FF8AD8',
+    grupos: ['abs', 'spine', 'cardio'],
+  },
+];
+
+export interface CategoriaEquipamiento {
+  id: string;
+  nombre: string;
+  icono: string;
+  color: string;
+  equipos: string[];
+}
+
+/** Agrupación funcional del equipamiento disponible en el catálogo. */
+export const CATEGORIAS_EQUIPAMIENTO: CategoriaEquipamiento[] = [
+  {
+    id: 'libre',
+    nombre: 'Peso libre',
+    icono: 'barbell-outline',
+    color: '#FFC15C',
+    equipos: ['dumbbell', 'barbell', 'ez-bar', 'kettlebell'],
+  },
+  {
+    id: 'guiado',
+    nombre: 'Poleas y máquinas',
+    icono: 'cog-outline',
+    color: '#5CC8FF',
+    equipos: ['cable', 'lever', 'smith'],
+  },
+  {
+    id: 'corporal',
+    nombre: 'Corporal y bandas',
+    icono: 'body-outline',
+    color: '#5CE1B9',
+    equipos: ['bodyweight', 'band'],
+  },
+];
+
 /** Acentos visuales por grupo muscular. Se usan en chips, listas y tarjetas. */
 const COLORES_GRUPO: Record<string, string> = {
   todos: '#5CC8FF',
@@ -182,34 +262,64 @@ export const ORDENES_BIBLIOTECA: OpcionOrdenBiblioteca[] = [
 const SINONIMOS_BUSQUEDA: Record<string, string[]> = {
   pecho: ['pectorals', 'pectoral', 'chest', 'banca', 'bench'],
   pectoral: ['pecho', 'pectorals', 'chest'],
+  pectorales: ['pectorals', 'pecho', 'pectoral'],
   espalda: ['back', 'lats', 'dorsal', 'upper-back', 'traps'],
   dorsal: ['lats', 'espalda', 'back'],
+  dorsales: ['lats', 'dorsal', 'espalda'],
   hombro: ['delts', 'deltoides', 'shoulder'],
+  hombros: ['delts', 'deltoides', 'shoulder'],
   deltoide: ['delts', 'hombro', 'shoulder'],
+  trapecio: ['traps', 'trapecios'],
+  trapecios: ['traps', 'trapecio'],
   biceps: ['biceps', 'braquial'],
   triceps: ['triceps'],
+  antebrazo: ['forearms', 'antebrazos'],
+  antebrazos: ['forearms', 'antebrazo'],
   pierna: ['quads', 'hamstrings', 'glutes', 'calves', 'legs', 'piernas'],
+  piernas: ['quads', 'hamstrings', 'glutes', 'calves', 'legs', 'pierna'],
   cuadriceps: ['quads', 'quadriceps'],
   femoral: ['hamstrings', 'isquios'],
   isquio: ['hamstrings', 'femoral'],
+  isquios: ['hamstrings', 'femoral', 'isquio'],
   gluteo: ['glutes', 'gluteos'],
+  gluteos: ['glutes', 'gluteo'],
+  gemelo: ['calves', 'gemelos'],
+  gemelos: ['calves', 'gemelo'],
   abdomen: ['abs', 'core', 'abdominales'],
+  abdominales: ['abs', 'abdomen', 'core'],
   core: ['abs', 'abdomen'],
+  lumbar: ['spine', 'lumbares'],
+  lumbares: ['spine', 'lumbar'],
+  abductor: ['abductors', 'abductores'],
+  abductores: ['abductors', 'abductor'],
+  aductor: ['adductors', 'aductores'],
+  aductores: ['adductors', 'aductor'],
+  cardio: ['cardio', 'resistencia'],
   mancuerna: ['dumbbell', 'mancuernas'],
   mancuernas: ['dumbbell', 'mancuerna'],
+  pesa: ['dumbbell', 'kettlebell', 'pesas'],
+  pesas: ['dumbbell', 'barbell', 'kettlebell', 'pesa'],
   barra: ['barbell', 'ez-bar'],
-  polea: ['cable'],
-  maquina: ['lever', 'machine', 'smith'],
+  polea: ['cable', 'poleas'],
+  poleas: ['cable', 'polea'],
+  cable: ['cable', 'polea'],
+  maquina: ['lever', 'machine', 'smith', 'maquinas'],
+  maquinas: ['lever', 'machine', 'smith', 'maquina'],
   smith: ['smith', 'maquina'],
   peso: ['bodyweight', 'corporal'],
   corporal: ['bodyweight', 'peso'],
-  banda: ['band', 'elastica'],
+  cuerpo: ['bodyweight', 'corporal'],
+  banda: ['band', 'elastica', 'bandas'],
+  bandas: ['band', 'banda', 'elastica'],
   elastica: ['band', 'banda'],
   kettlebell: ['kettlebell', 'rusa'],
+  rusa: ['kettlebell', 'pesa'],
   empuje: ['press', 'empuje'],
   jalon: ['pulldown'],
   dominada: ['pull-up', 'pullup'],
+  dominadas: ['pull-up', 'pullup'],
   sentadilla: ['squat'],
+  sentadillas: ['squat'],
   curl: ['curl'],
 };
 

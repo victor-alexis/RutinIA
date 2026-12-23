@@ -397,7 +397,7 @@ function SelectorBibliotecaContenido({
 
     return partes.length > 0
       ? partes.join(' · ')
-      : 'Músculo, equipo y orden';
+      : 'Músculo y equipamiento';
   }, [filtros, ordenActual]);
 
   const placeholderBusqueda =
