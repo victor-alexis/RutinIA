@@ -59,6 +59,7 @@ interface MainDayCardProps {
   notasDelDia: EjercicioRegistro[];
   ejerciciosExtras: EjercicioRegistro[];
   sesionActivaInfo?: SesionActivaInfo | null;
+  ocultarAccionRutinaPrincipal?: boolean;
   onIniciarRutina: (r: Registro) => void;
   onReanudarRutina: (r: Registro) => void;
   onVerResumenRutina: (r: Registro) => void;
@@ -73,6 +74,7 @@ function TarjetaDiaPrincipal({
   notasDelDia,
   ejerciciosExtras,
   sesionActivaInfo,
+  ocultarAccionRutinaPrincipal = false,
   onIniciarRutina,
   onReanudarRutina,
   onVerResumenRutina,
@@ -123,6 +125,7 @@ function TarjetaDiaPrincipal({
                 onVerResumen={onVerResumenRutina}
                 onDescartar={onDescartarRutina}
                 variant="home"
+                ocultarAccionHome={ocultarAccionRutinaPrincipal && registrosConRutina.length === 1}
               />
             ))}
 

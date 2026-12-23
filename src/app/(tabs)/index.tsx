@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, Text, View, StyleSheet } from 'react-native';
+import { Pressable, ScrollView, Text, View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import Head from 'expo-router/head';
+import { Ionicons } from '@expo/vector-icons';
 import { format, isSameDay, parseISO, subDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { fuentes, fuentesEditorial, noir } from '../../constantes/colores';
@@ -10,7 +11,7 @@ import DiaDetalleModal from '../../componentes/semana/DiaDetalleModal';
 import EjecutarEntrenamientoModal from '../../componentes/entrenamiento/EjecutarEntrenamientoModal';
 import FondoPantalla from '../../componentes/comunes/FondoPantalla';
 import TarjetaDiaPrincipal from '../../componentes/semana/TarjetaDiaPrincipal';
-import TarjetaActividadResumen from '../../componentes/semana/TarjetaActividadResumen';
+import PanelInteligenteHoy from '../../componentes/semana/PanelInteligenteHoy';
 import DetalleActividadModal from '../../componentes/semana/DetalleActividadModal';
 import type { VistaActividad } from '../../utilidades/actividad';
 import EncabezadoEditorial from '../../componentes/comunes/EncabezadoEditorial';
@@ -19,7 +20,7 @@ import { BotonMetalLiquido } from '../../componentes/efectos/BotonMetalLiquido';
 import {
   registrosDeRango,
   resumenEntrenamientosDeRango,
-  agregarRutinaAFechas,
+  obtenerHistorialEjercicio,
 } from '../../servicios/registros';
 import { DatosActividad, obtenerDatosActividad } from '../../servicios/resumenActividad';
 import {
@@ -28,6 +29,11 @@ import {
 } from '../../servicios/cuentas';
 import { aISO, diasDeSemana } from '../../utilidades/fechas';
 import { ordenarPorOrdenSesion } from '../../utilidades/reordenar';
+import { parsearEjercicioInfo } from '../../utilidades/ejercicios';
+import {
+  calcularSugerenciaSobrecarga,
+  type SugerenciaSobrecarga,
+} from '../../utilidades/sugerenciasProgreso';
 import { seguro } from '../../utilidades/errores';
 import {
   construirSaludoDinamico,
@@ -36,7 +42,6 @@ import {
 import {
   EjercicioRegistro,
   Registro,
-  Rutina,
   ResumenEntrenamientoSaludo,
 } from '../../tipos';
 import {
@@ -100,12 +105,14 @@ export default function Semana() {
   const [vistaActividad, setVistaActividad] = useState<VistaActividad | null>(null);
   const [rangoCargado, setRangoCargado] = useState('');
   const solicitudSemana = useRef(0);
-  const [agregando, setAgregando] = useState(false);
-  const agregandoRef = useRef(false);
   const solicitudActividad = useRef(0);
   const namespaceActividad = useRef(obtenerNamespaceDatos());
   const fechaActividad = useRef(aISO(new Date()));
   const [modalVisible, setModalVisible] = useState(false);
+  const [estadoSugerencias, setEstadoSugerencias] = useState<{
+    clave: string;
+    items: SugerenciaSobrecarga[];
+  }>({ clave: '', items: [] });
 
   // Saludo editorial dinámico basado en la cuenta y las métricas recientes.
   const [nombreCuenta, setNombreCuenta] = useState('');
@@ -231,26 +238,6 @@ export default function Semana() {
     cargarActividad();
   }, [cargarActividad]));
 
-  const agregarSugerencia = async (rutina: Rutina) => {
-    if (agregandoRef.current) return;
-    agregandoRef.current = true;
-    setAgregando(true);
-    try {
-      await seguro(async () => {
-        const fecha = aISO(diaActivo);
-        const actuales = await registrosDeRango(fecha, fecha);
-        if (!actuales.some((r) => r.rutina_id === rutina.id)) {
-          await agregarRutinaAFechas(rutina, [fecha]);
-        }
-        await cargarActividad();
-        await cargar();
-      });
-    } finally {
-      agregandoRef.current = false;
-      setAgregando(false);
-    }
-  };
-
   const reanudarPartidaEnCurso = () => {
     if (!sesionActivaInfo) return;
     const targetSesion = sesionActivaInfo;
@@ -331,21 +318,116 @@ export default function Semana() {
       .filter((e) => !e.nombre.startsWith('📌'))
   );
 
+  // Sugerencias de sobrecarga progresiva (máx. 2 ejercicios pendientes, hoy o futuro)
+  const rutinaPendientePrincipal = useMemo(
+    () => registrosConRutina.find((r) => !r.completado) || null,
+    [registrosConRutina]
+  );
+  const esDiaActualOFuturo = aISO(diaActivo) >= aISO(ahoraSaludo);
+  const candidatosSugerencia = useMemo(() => {
+    if (!esDiaActualOFuturo || !rutinaPendientePrincipal) return [];
+    const puros = ordenarPorOrdenSesion(
+      (rutinaPendientePrincipal.ejercicios_registro || []).filter(
+        (e) => !e.nombre.startsWith('📌')
+      )
+    );
+    const noCompletados = puros.filter((e) => !e.completado);
+    const fuente = noCompletados.length > 0 ? noCompletados : puros;
+    const vistos = new Set<string>();
+    const nombres: string[] = [];
+    for (const ej of fuente) {
+      const limpio = parsearEjercicioInfo(ej).nombreLimpio.trim();
+      const key = limpio.toLowerCase();
+      if (!limpio || vistos.has(key)) continue;
+      vistos.add(key);
+      nombres.push(limpio);
+      if (nombres.length >= 2) break;
+    }
+    return nombres;
+  }, [esDiaActualOFuturo, rutinaPendientePrincipal]);
+
+  const claveSugerencias =
+    rutinaPendientePrincipal && candidatosSugerencia.length > 0
+      ? `${rutinaPendientePrincipal.id}|${candidatosSugerencia.join('|')}`
+      : '';
+
+  useEffect(() => {
+    if (!claveSugerencias || !rutinaPendientePrincipal) return;
+    let cancelado = false;
+    const registroId = rutinaPendientePrincipal.id;
+    const nombres = [...candidatosSugerencia];
+    void (async () => {
+      try {
+        const resultados = await Promise.all(
+          nombres.map(async (nombre) => {
+            try {
+              const sesiones = await obtenerHistorialEjercicio(nombre, registroId);
+              if (sesiones.length === 0) return null;
+              return calcularSugerenciaSobrecarga(sesiones[0], nombre);
+            } catch {
+              return null;
+            }
+          })
+        );
+        if (cancelado) return;
+        setEstadoSugerencias({
+          clave: claveSugerencias,
+          items: resultados.filter((s): s is SugerenciaSobrecarga => Boolean(s)),
+        });
+      } catch {
+        if (!cancelado) {
+          setEstadoSugerencias({ clave: claveSugerencias, items: [] });
+        }
+      }
+    })();
+    return () => {
+      cancelado = true;
+    };
+  }, [claveSugerencias, rutinaPendientePrincipal, candidatosSugerencia]);
+
+  const sugerenciasVisibles =
+    claveSugerencias && estadoSugerencias.clave === claveSugerencias
+      ? estadoSugerencias.items
+      : [];
+
+  // Métricas compactas de cabecera (misma lógica que saludo.ts, sin duplicar racha)
+  const { rachaCabecera, sesionesSemanaCabecera } = useMemo(() => {
+    const lista = resumenSaludo ?? [];
+    const hoy = new Date(ahoraSaludo.getFullYear(), ahoraSaludo.getMonth(), ahoraSaludo.getDate());
+    const hoyISO = aISO(hoy);
+    const fechasSemana = diasDeSemana(hoy).map(aISO);
+    const fechasCompletadas = new Set(lista.filter((r) => r.completado).map((r) => r.fecha));
+    const sesionesSemana = lista.filter(
+      (r) => r.completado && r.fecha <= hoyISO && fechasSemana.includes(r.fecha)
+    ).length;
+    const hayCompletadoHoy = lista.some((r) => r.fecha === hoyISO && r.completado);
+    let racha = 0;
+    let cursor = hayCompletadoHoy ? hoy : subDays(hoy, 1);
+    while (racha < 366 && fechasCompletadas.has(aISO(cursor))) {
+      racha += 1;
+      cursor = subDays(cursor, 1);
+    }
+    return { rachaCabecera: racha, sesionesSemanaCabecera: sesionesSemana };
+  }, [resumenSaludo, ahoraSaludo]);
+
+  const primerNombre = nombreCuenta.trim().split(/\s+/)[0] || '';
+  const esHoySeleccionado = isSameDay(diaActivo, ahoraSaludo);
+
   const saludo = (() => {
-      if (!isSameDay(diaActivo, ahoraSaludo)) {
+      if (!esHoySeleccionado) {
         const cantidad = registrosDelDia.filter((r) => r.rutina_id || r.rutina_nombre || r.rutinas?.nombre).length;
         const completadas = registrosDelDia.filter((r) => r.completado && (r.rutina_id || r.rutina_nombre || r.rutinas?.nombre)).length;
         return {
           eyebrow: format(diaActivo, "EEEE d 'de' MMMM", { locale: es }).toUpperCase(),
           titulo: diaActivo < ahoraSaludo ? 'Resumen del día' : 'Plan del día',
-          detalle: !semanaLista ? 'Cargando las actividades de esta semana…'
-            : cantidad ? `${cantidad} ${cantidad === 1 ? 'entrenamiento' : 'entrenamientos'} · ${completadas} completados`
-              : 'Sin entrenamientos programados para esta fecha.',
+          detalle: !semanaLista ? 'Cargando…'
+            : cantidad ? `${cantidad} ${cantidad === 1 ? 'entreno' : 'entrenos'} · ${completadas} listos`
+              : 'Sin entrenamientos programados',
           tono: 'info' as TonoSaludo,
         };
       }
       return construirSaludoDinamico({
-        nombre: nombreCuenta,
+        nombre: primerNombre,
         registros: resumenSaludo ?? [],
         sesionActiva: sesionActivaInfo
           ? {
@@ -360,6 +442,7 @@ export default function Semana() {
     })();
   const estiloTono = TONOS_SALUDO[saludo.tono];
   const fuenteSaludo = tamanoSaludo(saludo.titulo, anchoSaludo, isLandscape ? 23 : isCompact ? 26 : 29);
+  const eyebrowMuestraRacha = /RACHA/i.test(saludo.eyebrow);
 
   const abrirEjecutarRutina = (r: Registro) => {
     setRegistroEjecutar(r);
@@ -437,6 +520,7 @@ export default function Semana() {
               </Text>
             </View>
             <Text
+              numberOfLines={1}
               style={[
                 styles.greetingTitle,
                 {
@@ -447,9 +531,31 @@ export default function Semana() {
             >
               {saludo.titulo}
             </Text>
-            <Text style={styles.greetingDetail} numberOfLines={2}>
-              {saludo.detalle}
-            </Text>
+            <View style={styles.greetingChipsRow}>
+              {esHoySeleccionado && resumenSaludo !== null ? (
+                <>
+                  {!eyebrowMuestraRacha && rachaCabecera >= 1 && (
+                    <View style={styles.greetingChip}>
+                      <Text style={styles.greetingChipText}>
+                        🔥 {rachaCabecera} {rachaCabecera === 1 ? 'día' : 'días'}
+                      </Text>
+                    </View>
+                  )}
+                  <View style={styles.greetingChip}>
+                    <Text style={styles.greetingChipText}>
+                      {sesionesSemanaCabecera}{' '}
+                      {sesionesSemanaCabecera === 1 ? 'sesión' : 'sesiones'} esta semana
+                    </Text>
+                  </View>
+                </>
+              ) : (
+                <View style={styles.greetingChip}>
+                  <Text style={styles.greetingChipText} numberOfLines={1}>
+                    {saludo.detalle}
+                  </Text>
+                </View>
+              )}
+            </View>
           </View>
 
           {/* CARRUSEL 3D CILÍNDRICO UNIFICADO (ReactICX 3D Carousel + Flechas en extremos) */}
@@ -464,13 +570,10 @@ export default function Semana() {
           </View>
 
           <View style={styles.resumenActividad}>
-            <TarjetaActividadResumen
-              compacta={densidadMovil}
+            <PanelInteligenteHoy
               datos={datosActividad}
-              registrosDia={registrosDelDia}
               fechaSeleccionada={diaActivo}
-              agregando={agregando}
-              onAgregar={agregarSugerencia}
+              sugerencias={sugerenciasVisibles}
               onVerDetalle={setVistaActividad}
             />
           </View>
@@ -487,6 +590,7 @@ export default function Semana() {
             notasDelDia={notasDelDia}
             ejerciciosExtras={ejerciciosExtras}
             sesionActivaInfo={sesionActivaInfo}
+            ocultarAccionRutinaPrincipal
             onIniciarRutina={abrirEjecutarRutina}
             onReanudarRutina={(r) => {
               if (sesionActivaInfo && sesionActivaInfo.registroId === r.id) {
@@ -503,19 +607,61 @@ export default function Semana() {
           />
 
           <View style={styles.myDiaWrap}>
-            <BotonMetalLiquido
-              titulo="+ Administrar / Gestionar Día"
-              onPress={() => setModalVisible(true)}
-              activo={
-                isFocused &&
-                !modalVisible &&
-                !modalEjecutarVisible
+            {(() => {
+              const rutinaCompletada =
+                !rutinaPendientePrincipal
+                  ? registrosConRutina.find((r) => r.completado) || null
+                  : null;
+              let ctaTitulo = '+ Planificar día';
+              let ctaOnPress = () => setModalVisible(true);
+
+              if (sesionActivaInfo) {
+                ctaTitulo =
+                  sesionActivaInfo.totalSeries > 0
+                    ? `Reanudar · ${sesionActivaInfo.seriesCompletadas}/${sesionActivaInfo.totalSeries} series`
+                    : 'Reanudar sesión';
+                ctaOnPress = reanudarPartidaEnCurso;
+              } else if (rutinaPendientePrincipal) {
+                const nombreRutina =
+                  rutinaPendientePrincipal.rutina_nombre ||
+                  rutinaPendientePrincipal.rutinas?.nombre ||
+                  'rutina';
+                ctaTitulo = `Empezar ${nombreRutina}`;
+                ctaOnPress = () => abrirEjecutarRutina(rutinaPendientePrincipal);
+              } else if (rutinaCompletada) {
+                ctaTitulo = 'Ver resumen';
+                ctaOnPress = () => abrirVerResumenRutina(rutinaCompletada);
               }
-              height={densidadMovil ? 48 : 54}
-              borderWidth={4}
-              tamano="lg"
-              style={{ alignSelf: 'stretch' }}
-            />
+
+              const altoCta = densidadMovil ? 48 : 54;
+              return (
+                <View style={styles.ctaRow}>
+                  <View style={styles.ctaMain}>
+                    <BotonMetalLiquido
+                      titulo={ctaTitulo}
+                      onPress={ctaOnPress}
+                      activo={isFocused && !modalVisible && !modalEjecutarVisible}
+                      height={altoCta}
+                      borderWidth={4}
+                      tamano="lg"
+                      style={{ alignSelf: 'stretch' }}
+                    />
+                  </View>
+                  <Pressable
+                    onPress={() => setModalVisible(true)}
+                    style={({ pressed }) => [
+                      styles.ctaManageBtn,
+                      { width: altoCta, height: altoCta, borderRadius: altoCta / 2 },
+                      pressed && { opacity: 0.78, transform: [{ scale: 0.96 }] },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Gestionar día"
+                  >
+                    <Ionicons name="ellipsis-horizontal" size={20} color={noir.platinum} />
+                  </Pressable>
+                </View>
+              );
+            })()}
           </View>
         </View>
         </ContenedorInicio>
@@ -611,25 +757,54 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
     marginTop: 4,
   },
-  greetingDetail: {
+  greetingChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 5,
+  },
+  greetingChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 3.5,
+    borderRadius: 9999,
+    backgroundColor: 'rgba(255, 255, 255, 0.055)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
+  },
+  greetingChipText: {
     color: noir.muted,
-    fontFamily: fuentes.medium,
+    fontFamily: fuentes.semiBold,
     fontSize: 10.5,
-    lineHeight: 14,
-    marginTop: 1,
   },
   carouselWrap: {
     flexShrink: 0,
-    marginBottom: 8,
+    marginBottom: 6,
   },
   resumenActividad: {
     flexShrink: 0,
-    marginBottom: 10,
+    marginBottom: 8,
   },
   myDiaWrap: {
     width: '100%',
     paddingTop: 8,
     flexShrink: 0,
+  },
+  ctaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  ctaMain: {
+    flex: 1,
+    minWidth: 0,
+  },
+  ctaManageBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
 });
 

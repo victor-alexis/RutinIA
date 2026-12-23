@@ -54,6 +54,8 @@ export interface RutinaLiveCardProps {
   conEfectoGlowBlanco?: boolean;
   /** La variante `home` usa Noir Pearl sin alterar el estilo del modal. */
   variant?: 'default' | 'home';
+  /** En home evita duplicar el botón principal cuando el dock contextual ya ejecuta la misma acción. */
+  ocultarAccionHome?: boolean;
 }
 export default function TarjetaRutinaEnVivo({
   registro,
@@ -66,6 +68,7 @@ export default function TarjetaRutinaEnVivo({
   permitirDesplegarEjercicios = false,
   conEfectoGlowBlanco = false,
   variant = 'default',
+  ocultarAccionHome = false,
 }: RutinaLiveCardProps) {
   const esHome = variant === 'home';
   const [ejerciciosDesplegados, setEjerciciosDesplegados] = useState(false);
@@ -545,26 +548,26 @@ export default function TarjetaRutinaEnVivo({
           )}
           {estaFinalizada && (
             <View style={styles.timerSectionLive}>
-              <View style={styles.timerPillsRowDoneHome}>
-                {duracionFinalSegs != null && duracionFinalSegs > 0 && (
-                  <View style={styles.timerBoxDoneHome}>
-                    <Ionicons name="trophy-outline" size={14} color="#3FF2B0" />
-                    <Text style={styles.timerTextDoneHome}>
-                      {formatearTiempoTexto(duracionFinalSegs)}
-                    </Text>
-                    <Text style={styles.timerLabelDoneHome}>TIEMPO DE EJECUCIÓN</Text>
-                  </View>
-                )}
-                <View style={styles.seriesPillDoneHome}>
-                  <Ionicons
-                    name="checkmark-circle"
-                    size={14}
-                    color="#3FF2B0"
-                  />
-                  <Text style={styles.seriesTextDoneHome}>
-                    {seriesCompletadasFinal}/{totalSeriesFinal} series
+              <View style={styles.metricsRow3Home}>
+                <View style={styles.metricItem3Home}>
+                  <Text style={styles.metricItem3Value} numberOfLines={1}>
+                    {duracionFinalSegs != null && duracionFinalSegs > 0
+                      ? formatearTiempoTexto(duracionFinalSegs)
+                      : '—'}
                   </Text>
-                  <Text style={styles.seriesPctDoneHome}>({porcentajeFinal}%)</Text>
+                  <Text style={styles.metricItem3Label}>Tiempo</Text>
+                </View>
+                <View style={[styles.metricItem3Home, styles.metricItem3Divider]}>
+                  <Text style={[styles.metricItem3Value, { color: noir.mint }]} numberOfLines={1}>
+                    {seriesCompletadasFinal}/{totalSeriesFinal}
+                  </Text>
+                  <Text style={styles.metricItem3Label}>Series</Text>
+                </View>
+                <View style={[styles.metricItem3Home, styles.metricItem3Divider]}>
+                  <Text style={styles.metricItem3Value} numberOfLines={1}>
+                    {totalEjercicios}
+                  </Text>
+                  <Text style={styles.metricItem3Label}>Ejercicios</Text>
                 </View>
               </View>
               {/* Barra de progreso con el porcentaje real */}
@@ -691,36 +694,40 @@ export default function TarjetaRutinaEnVivo({
       )}
       {/* 4. Métricas Compactas y Botón de Acción */}
       {esHome ? (
-        <View style={styles.footerRowHome}>
-          <View style={styles.metricChipsHome}>
-            <View style={styles.metricChipExHome}>
-              <Ionicons name="barbell-outline" size={11} color={noir.info} />
-              <Text style={styles.metricChipExTextHome}>
-                {totalEjercicios} ejercicios
-              </Text>
-            </View>
+        estaFinalizada && ocultarAccionHome ? null : (
+          <View style={styles.footerRowHome}>
             {!estaFinalizada && (
-              <View style={styles.metricChipSeriesHome}>
-                <Ionicons name="repeat-outline" size={11} color={noir.lavender} />
-                <Text style={styles.metricChipSeriesTextHome}>
-                  {estaEnProceso
-                    ? `${seriesCompletadasLive}/${totalSeriesLive} series`
-                    : `${totalSeries} series`}
-                </Text>
+              <View style={styles.metricChipsHome}>
+                <View style={styles.metricChipExHome}>
+                  <Ionicons name="barbell-outline" size={11} color={noir.info} />
+                  <Text style={styles.metricChipExTextHome}>
+                    {totalEjercicios} ejercicios
+                  </Text>
+                </View>
+                <View style={styles.metricChipSeriesHome}>
+                  <Ionicons name="repeat-outline" size={11} color={noir.lavender} />
+                  <Text style={styles.metricChipSeriesTextHome}>
+                    {estaEnProceso
+                      ? `${seriesCompletadasLive}/${totalSeriesLive} series`
+                      : `${totalSeries} series`}
+                  </Text>
+                </View>
               </View>
             )}
+            {!ocultarAccionHome && (
+              <RoutineActionButton
+                estado={
+                  estaEnProceso
+                    ? 'proceso'
+                    : estaFinalizada
+                    ? 'finalizada'
+                    : 'pendiente'
+                }
+                onPress={handlePressAccion}
+              />
+            )}
           </View>
-          <RoutineActionButton
-            estado={
-              estaEnProceso
-                ? 'proceso'
-                : estaFinalizada
-                ? 'finalizada'
-                : 'pendiente'
-            }
-            onPress={handlePressAccion}
-          />
-        </View>
+        )
       ) : (
       <View style={styles.footerRow}>
         <View style={styles.metricChipsContainer}>
