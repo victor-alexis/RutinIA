@@ -267,20 +267,37 @@ async function sincronizarRutinaConRegistrosYActiva(
         const sincronizarRegistro = async (reg: typeof regsIncompletos[number]) => {
           // Conservar lo anterior hasta confirmar la inserción nueva.
           if (nuevosEjercicios.length > 0) {
-            const filasEjs = nuevosEjercicios.map((e) => {
-              const fila: any = {
+            const filasEjs = nuevosEjercicios.map((e, idx) => {
+              const fila: Record<string, any> = {
                 registro_id: reg.id,
                 nombre: e.nombre,
                 series: e.series,
                 repeticiones: e.repsMin ?? e.repeticiones,
                 peso: e.peso,
-                detalles_json: e.detalles_json || null,
+                orden: idx,
+                detalles_json:
+                  e.detalles_json ||
+                  JSON.stringify([
+                    {
+                      ordenSesion: idx + 1,
+                      origenSesion: 'rutina',
+                      ...(parsearEjercicioInfo(e).esUnilateral ? { esUnilateral: true } : {}),
+                    },
+                  ]),
                 completado: false,
               };
               if (usuarioId) fila.usuario_id = usuarioId;
               return fila;
             });
-            const { error: errorInsertar } = await supabase.from('ejercicios_registro').insert(filasEjs);
+            let { error: errorInsertar } = await supabase.from('ejercicios_registro').insert(filasEjs);
+            if (errorInsertar && /orden/i.test(errorInsertar.message || '')) {
+              const sinOrden = filasEjs.map(({ orden: _o, ...resto }) => resto);
+              ({ error: errorInsertar } = await supabase.from('ejercicios_registro').insert(sinOrden));
+            }
+            if (errorInsertar && /detalles_json/i.test(errorInsertar.message || '')) {
+              const sinDetalles = filasEjs.map(({ orden: _o, detalles_json: _d, ...resto }) => resto);
+              ({ error: errorInsertar } = await supabase.from('ejercicios_registro').insert(sinDetalles));
+            }
             if (errorInsertar) throw errorInsertar;
           }
           const ids = (reg.ejercicios_registro || []).filter((e) => !e.nombre.startsWith('📌')).map((e) => e.id);
@@ -330,6 +347,7 @@ async function sincronizarRutinaConRegistrosYActiva(
                 series: ne.series,
                 repeticiones: ne.repeticiones,
                 peso: ne.peso,
+                orden: idx,
                 detalles_json: ne.detalles_json || null,
                 completado: false,
               }));
@@ -383,7 +401,8 @@ async function sincronizarRutinaConRegistrosYActiva(
                 return {
                   ...existente,
                   nombre: parsedNuevo.nombreLimpio || ne.nombre,
-                  esUnilateral: parsedNuevo.esUnilateral,
+                  esUnilateral: existente.esUnilateral ?? parsedNuevo.esUnilateral,
+                  ordenSesion: idx + 1,
                 };
               }
 
@@ -657,7 +676,8 @@ function reordenarFilasRutina<T extends { id?: string; nombre: string; orden?: n
  */
 export async function guardarOrdenEnRutina(
   rutinaId: string,
-  referencias: readonly ReferenciaOrdenRutina[]
+  referencias: readonly ReferenciaOrdenRutina[],
+  registroIdExcluir?: string
 ): Promise<ResultadoGuardarOrden> {
   try {
     if (rutinaId.startsWith('local_')) {
@@ -674,6 +694,18 @@ export async function guardarOrdenEnRutina(
         r.id === rutinaId ? { ...r, ejercicios_rutina: ordenados } : r
       );
       await guardarCacheLocal('rutinas', actualizadas);
+      await sincronizarRutinaConRegistrosYActiva(
+        rutinaId,
+        rutina.nombre,
+        ordenados.map((item) => ({
+          nombre: item.nombre,
+          series: item.series,
+          repeticiones: item.repeticiones,
+          peso: item.peso,
+          detalles_json: (item as any).detalles_json || (item as any).detallesJson || null,
+        })),
+        registroIdExcluir
+      );
       emitirCambioDatos();
       return { actualizados, total };
     }
@@ -711,6 +743,27 @@ export async function guardarOrdenEnRutina(
         await guardarCacheLocal('rutinas', actualizadas);
       }
 
+      const { data: datosRutina } = await supabase
+        .from('rutinas')
+        .select('nombre')
+        .eq('id', rutinaId)
+        .maybeSingle();
+      const nombreRutina = datosRutina?.nombre || rutinaCache?.nombre;
+      if (nombreRutina) {
+        await sincronizarRutinaConRegistrosYActiva(
+          rutinaId,
+          nombreRutina,
+          ordenados.map((item) => ({
+            nombre: item.nombre,
+            series: item.series,
+            repeticiones: item.repeticiones,
+            peso: item.peso,
+            detalles_json: item.detalles_json || null,
+          })),
+          registroIdExcluir
+        );
+      }
+
       emitirCambioDatos();
     }
 
@@ -718,6 +771,73 @@ export async function guardarOrdenEnRutina(
   } catch (err) {
     console.warn('Error guardando orden en rutina:', err);
     throw err;
+  }
+}
+
+/**
+ * Persiste la modalidad Bilateral / Unilateral de un ejercicio en la rutina base
+ * para que los siguientes días de esa rutina conserven la configuración.
+ */
+export async function actualizarModalidadEjercicioEnRutina(
+  rutinaId: string,
+  nombreEjercicio: string,
+  esUnilateral: boolean,
+  nombreRespaldo?: string | null
+): Promise<void> {
+  if (!rutinaId) return;
+  const formatearNombreModalidad = (nombreActual: string): string => {
+    const limpio = parsearEjercicioInfo({ nombre: nombreActual }).nombreLimpio;
+    return esUnilateral ? `[U] ${limpio}` : limpio;
+  };
+
+  try {
+    if (!rutinaId.startsWith('local_')) {
+      const { data: ejs, error } = await supabase
+        .from('ejercicios_rutina')
+        .select('*')
+        .eq('rutina_id', rutinaId);
+      if (error) throw error;
+
+      const objetivo = elegirNombreExistente(
+        (ejs || []).map((ej) => ej.nombre),
+        nombreEjercicio,
+        nombreRespaldo || undefined
+      );
+      if (objetivo) {
+        for (const ej of ejs || []) {
+          if (normalizarNombreEjercicio(ej.nombre) === objetivo) {
+            const nuevoNombre = formatearNombreModalidad(ej.nombre);
+            await supabase
+              .from('ejercicios_rutina')
+              .update({ nombre: nuevoNombre })
+              .eq('id', ej.id);
+          }
+        }
+      }
+    }
+
+    const existentes = (await obtenerCacheLocal<Rutina[]>('rutinas')) || [];
+    const actualizadas = existentes.map((r) => {
+      if (r.id !== rutinaId) return r;
+      const objetivo = elegirNombreExistente(
+        (r.ejercicios_rutina || []).map((e) => e.nombre),
+        nombreEjercicio,
+        nombreRespaldo || undefined
+      );
+      if (!objetivo) return r;
+      return {
+        ...r,
+        ejercicios_rutina: (r.ejercicios_rutina || []).map((e) =>
+          normalizarNombreEjercicio(e.nombre) === objetivo
+            ? { ...e, nombre: formatearNombreModalidad(e.nombre) }
+            : e
+        ),
+      };
+    });
+    await guardarCacheLocal('rutinas', actualizadas);
+    emitirCambioDatos();
+  } catch (err) {
+    console.warn('No se pudo actualizar modalidad en la rutina:', err);
   }
 }
 

@@ -934,9 +934,13 @@ export default function TablaSeriesFocus({
             // Valores lado izquierdo: si están vacíos se muestra el mismo valor que el lado derecho
             const pesoIDisplay = s.pesoI !== undefined && s.pesoI !== '' ? s.pesoI : s.peso;
             const placasD = s.carga?.tipo === 'placas' ? s.carga.placas || 0 : 0;
-            // En sesiones antiguas unilaterales puede faltar cargAI; igual que
-            // con el peso, se asume el mismo valor del lado derecho.
-            const placasI = s.cargaI?.tipo === 'placas' ? s.cargaI.placas || 0 : s.cargaI ? 0 : placasD;
+            const placasIExplicita = s.cargaI?.tipo === 'placas' ? s.cargaI.placas || 0 : 0;
+            const placasI =
+              placasIExplicita > 0
+                ? placasIExplicita
+                : !s.pesoI && (!s.cargaI || s.cargaI.tipo === 'placas')
+                ? placasD
+                : 0;
             const cargaDDisplay =
               modoKg === 'placas' ? `${Math.max(0, Math.floor(placasD))} pl` : s.peso || '0';
             const cargaIDisplay =

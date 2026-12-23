@@ -16,6 +16,7 @@ import {
 } from '../utilidades/almacenamientoLocal';
 import { filtrarPorPropietario, obtenerUsuarioIdActual } from '../utilidades/usuario';
 import { parsearEjercicioInfo } from '../utilidades/ejercicios';
+import { ordenarPorOrdenSesion } from '../utilidades/reordenar';
 import {
   calcularCargaCardioSplit,
   formatearIntensidadCardio,
@@ -90,6 +91,67 @@ export async function resumenEntrenamientosDeRango(
   }
 }
 
+const COLUMNAS_OPCIONALES_EJERCICIO_REGISTRO = [
+  'detalles_json',
+  'orden',
+  'ejercicio_nombre',
+  'reps_parciales',
+  'drops',
+  'sustituye_a_nombre',
+  'sustituye_a_ejercicio_id',
+  'sustitucion_alcance',
+] as const;
+
+function detectarColumnaOpcionalAusente(
+  error: { code?: string; message?: string; details?: string } | null
+): string | null {
+  if (!error) return null;
+  const texto = `${error.message || ''} ${error.details || ''}`;
+  const esErrorColumna =
+    error.code === '42703' ||
+    error.code === 'PGRST204' ||
+    /does not exist|not find|schema cache|column/i.test(texto);
+  if (!esErrorColumna) return null;
+
+  for (const col of COLUMNAS_OPCIONALES_EJERCICIO_REGISTRO) {
+    if (new RegExp(`\\b${col}\\b`, 'i').test(texto)) {
+      return col;
+    }
+  }
+  return null;
+}
+
+function normalizarOrdenRegistro(registro: Registro): Registro {
+  const lista = registro.ejercicios_registro || [];
+  if (lista.length <= 1) return registro;
+  const notas = lista.filter((e) => (e.nombre || '').startsWith('📌'));
+  const ejercicios = ordenarPorOrdenSesion(
+    lista.filter((e) => !(e.nombre || '').startsWith('📌'))
+  );
+  return {
+    ...registro,
+    ejercicios_registro: [...ejercicios, ...notas],
+  };
+}
+
+async function insertarFilasEjerciciosRegistroResiliente(filasBase: Record<string, any>[]): Promise<void> {
+  if (filasBase.length === 0) return;
+  let filas = filasBase.map((f) => ({ ...f }));
+  for (let intento = 0; intento < COLUMNAS_OPCIONALES_EJERCICIO_REGISTRO.length + 1; intento++) {
+    const { error } = await supabase.from('ejercicios_registro').insert(filas as any);
+    if (!error) return;
+    const colAusente = detectarColumnaOpcionalAusente(error);
+    if (!colAusente || !filas.some((f) => colAusente in f)) {
+      throw error;
+    }
+    filas = filas.map((f) => {
+      const copia = { ...f };
+      delete copia[colAusente];
+      return copia;
+    });
+  }
+}
+
 export async function registrosDeRango(desde: string, hasta: string): Promise<Registro[]> {
   try {
     const usuarioId = await getUsuarioId();
@@ -104,14 +166,14 @@ export async function registrosDeRango(desde: string, hasta: string): Promise<Re
       .order('fecha', { ascending: true });
 
     if (error) throw error;
-    const res = (data ?? []) as Registro[];
+    const res = ((data ?? []) as Registro[]).map(normalizarOrdenRegistro);
 
     await guardarCacheLocal(`registros_${desde}_${hasta}`, res);
     return res;
   } catch {
     console.warn('Sin conexión, cargando registros locales...');
     const cache = await obtenerCacheLocal<Registro[]>(`registros_${desde}_${hasta}`);
-    if (cache && cache.length > 0) return cache;
+    if (cache && cache.length > 0) return cache.map(normalizarOrdenRegistro);
 
     // Fallback inteligente: buscar en cualquier rango cacheado de esta cuenta
     try {
@@ -122,14 +184,14 @@ export async function registrosDeRango(desde: string, hasta: string): Promise<Re
         if (raw) {
           const arr = JSON.parse(raw) as Registro[];
           const filtrados = arr.filter((r) => r.fecha >= desde && r.fecha <= hasta);
-          if (filtrados.length > 0) return filtrados;
+          if (filtrados.length > 0) return filtrados.map(normalizarOrdenRegistro);
         }
       }
     } catch {
       // Ignorar fallback
     }
 
-    return cache || [];
+    return (cache || []).map(normalizarOrdenRegistro);
   }
 }
 
@@ -144,7 +206,9 @@ export async function agregarRutinaAFechas(
   }
 ) {
   const usuarioId = await getUsuarioId();
-  const ejercicios = rutina.ejercicios_rutina || [];
+  const ejercicios = [...(rutina.ejercicios_rutina || [])].sort(
+    (a, b) => (a.orden ?? 0) - (b.orden ?? 0)
+  );
 
   const targetPlanId = opciones?.planId !== undefined ? opciones.planId : rutina.plan_id ?? null;
   const targetPlanNombre = opciones?.planNombre !== undefined
@@ -174,20 +238,35 @@ export async function agregarRutinaAFechas(
       if (error) throw error;
 
       if (ejercicios.length > 0 && reg) {
-        const filas = ejercicios.map((e) => {
-          const fila: any = {
+        const filas = ejercicios.map((e, idx) => {
+          const ordenIdx = typeof e.orden === 'number' && Number.isFinite(e.orden) ? e.orden : idx;
+          const detallesRaw = (e as any).detalles_json || (e as any).detallesJson || null;
+          let detallesJson = detallesRaw;
+          if (!detallesJson) {
+            const parsed = parsearEjercicioInfo(e);
+            detallesJson = JSON.stringify([
+              {
+                ordenSesion: idx + 1,
+                origenSesion: 'rutina',
+                ...(parsed.esUnilateral ? { esUnilateral: true } : {}),
+                ...(parsed.esCardio ? { esCardio: true } : {}),
+              },
+            ]);
+          }
+          const fila: Record<string, any> = {
             registro_id: reg.id,
             nombre: e.nombre,
             series: e.series,
             repeticiones: e.repeticiones,
             peso: e.peso,
+            orden: ordenIdx,
+            detalles_json: detallesJson,
             completado: false,
           };
           if (usuarioId) fila.usuario_id = usuarioId;
           return fila;
         });
-        const { error: errEjs } = await supabase.from('ejercicios_registro').insert(filas);
-        if (errEjs) throw errEjs;
+        await insertarFilasEjerciciosRegistroResiliente(filas);
       }
     } catch (err: any) {
       console.warn('Error vinculando rutina a fecha en Supabase:', err);
@@ -268,6 +347,7 @@ export async function actualizarEjecucionEjercicio(
     series?: number | null;
     repeticiones?: number | null;
     peso?: number | null;
+    orden?: number | null;
     completado?: boolean;
     ejercicio_nombre?: string | null;
     sustituye_a_ejercicio_id?: string | null;
@@ -278,16 +358,16 @@ export async function actualizarEjecucionEjercicio(
     detalles_json?: string | null;
   }
 ) {
-  let { error } = await supabase.from('ejercicios_registro').update(datos).eq('id', id);
-  if (
-    error &&
-    datos.detalles_json !== undefined &&
-    faltaColumnaDetallesJson(error)
-  ) {
-    const { detalles_json: _detalles, ...datosCompatibles } = datos;
-    ({ error } = await supabase.from('ejercicios_registro').update(datosCompatibles).eq('id', id));
+  const payload: Record<string, any> = { ...datos };
+  for (let intento = 0; intento < COLUMNAS_OPCIONALES_EJERCICIO_REGISTRO.length + 1; intento++) {
+    const { error } = await supabase.from('ejercicios_registro').update(payload).eq('id', id);
+    if (!error) return;
+    const colAusente = detectarColumnaOpcionalAusente(error);
+    if (!colAusente || !(colAusente in payload)) {
+      throw error;
+    }
+    delete payload[colAusente];
   }
-  if (error) throw error;
 }
 
 /**
@@ -338,6 +418,7 @@ export async function crearEjercicioRegistroSesion(datos: {
   series: number;
   repeticiones?: number | null;
   peso?: number | null;
+  orden?: number | null;
   completado?: boolean;
   ejercicio_nombre?: string | null;
   reps_parciales?: number;
@@ -362,15 +443,25 @@ export async function crearEjercicioRegistroSesion(datos: {
     sustituye_a_ejercicio_id: datos.sustituye_a_ejercicio_id ?? null,
     sustitucion_alcance: datos.sustitucion_alcance ?? null,
   };
+  if (datos.orden !== undefined) fila.orden = datos.orden;
   if (datos.detalles_json !== undefined) fila.detalles_json = datos.detalles_json;
   if (usuarioId) fila.usuario_id = usuarioId;
-  let { data, error } = await supabase.from('ejercicios_registro').insert(fila as any).select('id').single();
-  if (error && 'detalles_json' in fila && faltaColumnaDetallesJson(error)) {
-    const { detalles_json: _detalles, ...filaCompatible } = fila;
-    ({ data, error } = await supabase.from('ejercicios_registro').insert(filaCompatible as any).select('id').single());
+
+  for (let intento = 0; intento < COLUMNAS_OPCIONALES_EJERCICIO_REGISTRO.length + 1; intento++) {
+    const { data, error } = await supabase
+      .from('ejercicios_registro')
+      .insert(fila as any)
+      .select('id')
+      .single();
+    if (!error && data) return data.id;
+    const colAusente = detectarColumnaOpcionalAusente(error);
+    if (!colAusente || !(colAusente in fila)) {
+      if (error) throw error;
+      break;
+    }
+    delete fila[colAusente];
   }
-  if (error) throw error;
-  return data!.id;
+  throw new Error('No se pudo crear el ejercicio en el registro de la sesión.');
 }
 
 /**
@@ -521,25 +612,39 @@ export async function sincronizarNotasEjercicios(
   registroId: string,
   notas: { nombre: string; nota?: string | null }[]
 ) {
-  const { data: existentes, error: errorSelect } = await supabase
+  let { data: existentes, error: errorSelect } = await supabase
     .from('ejercicios_registro')
     .select('id, nombre, ejercicio_nombre')
     .eq('registro_id', registroId)
     .like('nombre', `${PREFIJO_NOTA_EJERCICIO}%`);
+
+  const soportaColumnaEjNombre = !detectarColumnaOpcionalAusente(errorSelect);
+  if (errorSelect && !soportaColumnaEjNombre) {
+    const fallback = await supabase
+      .from('ejercicios_registro')
+      .select('id, nombre')
+      .eq('registro_id', registroId)
+      .like('nombre', `${PREFIJO_NOTA_EJERCICIO}%`);
+    existentes = (fallback.data as any) || [];
+    errorSelect = fallback.error;
+  }
   if (errorSelect) throw errorSelect;
+
+  const claveNota = (nombre: string) =>
+    normalizarNombreEjercicio(parsearEjercicioInfo({ nombre }).nombreLimpio) ||
+    nombre.trim().toLowerCase();
 
   const porEjercicio = new Map<string, { id: string; nombre: string; ejercicio_nombre?: string | null }>();
   for (const fila of existentes || []) {
     const parsed = parsearNotaEjercicio(fila as any);
-    if (parsed) porEjercicio.set(parsed.nombreEjercicio.trim().toLowerCase(), fila as any);
+    if (parsed) porEjercicio.set(claveNota(parsed.nombreEjercicio), fila as any);
   }
 
-  const nombresSesion = new Set(
-    notas.map((item) => item.nombre.trim().toLowerCase())
-  );
+  const nombresSesion = new Set(notas.map((item) => claveNota(item.nombre)));
 
   for (const item of notas) {
-    const key = item.nombre.trim().toLowerCase();
+    const nombreLimpio = parsearEjercicioInfo({ nombre: item.nombre }).nombreLimpio;
+    const key = claveNota(nombreLimpio);
     const existente = porEjercicio.get(key);
     const texto = (item.nota || '').trim();
 
@@ -554,23 +659,26 @@ export async function sincronizarNotasEjercicios(
       continue;
     }
 
-    const nombreFila = formatearNotaEjercicio(item.nombre, texto);
+    const nombreFila = formatearNotaEjercicio(nombreLimpio, texto);
     if (existente) {
+      const patch: Record<string, any> = soportaColumnaEjNombre
+        ? { nombre: nombreFila, ejercicio_nombre: nombreLimpio }
+        : { nombre: nombreFila };
       const { error } = await supabase
         .from('ejercicios_registro')
-        .update({ nombre: nombreFila, ejercicio_nombre: item.nombre })
+        .update(patch)
         .eq('id', existente.id);
       if (error) throw error;
     } else {
-      const { error } = await supabase.from('ejercicios_registro').insert({
+      const nuevaFila: Record<string, any> = {
         registro_id: registroId,
         nombre: nombreFila,
-        ejercicio_nombre: item.nombre,
         series: null,
         repeticiones: null,
         peso: null,
-      });
-      if (error) throw error;
+      };
+      if (soportaColumnaEjNombre) nuevaFila.ejercicio_nombre = nombreLimpio;
+      await insertarFilasEjerciciosRegistroResiliente([nuevaFila]);
     }
   }
 
@@ -618,8 +726,8 @@ export async function obtenerHistorialPrevioRutina(
     const { data, error } = await query;
     if (error || !data || data.length === 0) return null;
 
-    // Retorna la sesión anterior más reciente
-    return data[0] as Registro;
+    // Retorna la sesión anterior más reciente con ejercicios en su orden real
+    return normalizarOrdenRegistro(data[0] as Registro);
   } catch (err) {
     console.warn('Error obteniendo historial previo de rutina:', err);
     return null;
@@ -946,6 +1054,16 @@ function construirSeriesHistorial(
   detalles: ReturnType<typeof parsearEjercicioInfo>['detallesSets']
 ): SerieHistorialEjercicio[] {
   let cargas: {
+    esUnilateral?: boolean;
+    pesoD?: string | number | null;
+    repsD?: string | number | null;
+    pesoI?: string | number | null;
+    repsI?: string | number | null;
+    peso?: string | number | null;
+    reps?: string | number | null;
+    rir?: string | number | null;
+    nota?: string | null;
+    completado?: boolean;
     carga?: CargaSerie | null;
     cargaI?: CargaSerie | null;
     estado?: 'normal' | 'fallo' | 'no_hecha';
@@ -1132,8 +1250,8 @@ function construirSeriesHistorial(
       };
     }
 
-    let pesoD = numero(detalle.pesoD);
-    let repsD = numero(detalle.repsD);
+    let pesoD = numero(detJson.pesoD ?? detalle.pesoD);
+    let repsD = numero(detJson.repsD ?? detalle.repsD);
 
     // Compatibilidad con resúmenes antiguos que no siguieron el formato exacto.
     if (pesoD <= 0 && detalle.resumen) {
@@ -1145,8 +1263,18 @@ function construirSeriesHistorial(
       if (matchReps) repsD = numero(matchReps[1]);
     }
 
-    const pesoI = esUnilateral ? numero(detalle.pesoI) : 0;
-    const repsI = esUnilateral ? numero(detalle.repsI) : 0;
+    const esSerieUnilateral = Boolean(
+      esUnilateral ||
+        detJson.esUnilateral ||
+        detalle.pesoI ||
+        detalle.repsI ||
+        detalle.placasI ||
+        detJson.pesoI ||
+        detJson.repsI ||
+        detJson.cargaI?.placas
+    );
+    const pesoI = esSerieUnilateral ? numero(detJson.pesoI ?? detalle.pesoI) : 0;
+    const repsI = esSerieUnilateral ? numero(detJson.repsI ?? detalle.repsI) : 0;
 
     let carga = cargas[index]?.carga || null;
     let cargaI = cargas[index]?.cargaI || null;
@@ -1159,16 +1287,18 @@ function construirSeriesHistorial(
     if (!carga && placasD > 0) {
       carga = { tipo: 'placas', placas: placasD };
     }
-    const placasI = esUnilateral
-      ? cargaI?.tipo === 'placas'
+    const placasI = esSerieUnilateral
+      ? cargaI?.tipo === 'placas' && numero(cargaI.placas) > 0
         ? Math.max(0, Math.floor(numero(cargaI.placas)))
         : detalle.placasI
         ? Math.max(0, Math.floor(numero(detalle.placasI)))
+        : cargaI && numero(cargaI.placas) === 0 && !detalle.placasI && !detJson.pesoI
+        ? placasD
         : cargaI
         ? 0
         : placasD
       : 0;
-    if (esUnilateral && !cargaI && placasI > 0 && carga?.tipo === 'placas') {
+    if (esSerieUnilateral && (!cargaI || (cargaI.tipo === 'placas' && !cargaI.placas)) && placasI > 0 && carga?.tipo === 'placas') {
       cargaI = { tipo: 'placas', placas: placasI };
     }
 
@@ -1210,7 +1340,7 @@ function construirSeriesHistorial(
         calcularE1RM(pesoD, repsD),
         calcularE1RM(pesoI, repsI)
       ),
-      volumenPlacas: esNoHecha ? 0 : placasD * repsD + (esUnilateral ? placasI * repsI : 0),
+      volumenPlacas: esNoHecha ? 0 : placasD * repsD + (esSerieUnilateral ? placasI * repsI : 0),
       e1RMPlacas: esNoHecha
         ? 0
         : Math.max(
@@ -1251,20 +1381,28 @@ function construirSesionHistorial(
   });
   let metadatosSesion: { origenSesion?: 'rutina' | 'solo_hoy'; ordenSesion?: number } = {};
   let esCardioJson = false;
+  let esUnilateralJson = false;
   try {
     const detalles = JSON.parse(fila.detalles_json || '[]');
     metadatosSesion = { origenSesion: detalles[0]?.origenSesion, ordenSesion: Number(detalles[0]?.ordenSesion) || undefined };
     esCardioJson = Array.isArray(detalles) && detalles.some((d: any) => Boolean(d?.esCardio));
+    esUnilateralJson =
+      Array.isArray(detalles) &&
+      detalles.some((d: any) => Boolean(d?.esUnilateral || d?.pesoI || d?.repsI || d?.cargaI?.placas));
   } catch { /* Compatible con filas antiguas sin detalles JSON. */ }
 
   const esCardio = parsed.esCardio || esCardioJson;
+  const esUnilateralBase = !esCardio && (parsed.esUnilateral || esUnilateralJson);
   const series = construirSeriesHistorial(
     fila,
-    parsed.esUnilateral,
+    esUnilateralBase,
     esCardio,
     parsed.detallesSets
   );
   if (series.length === 0) return null;
+  const esUnilateral =
+    esUnilateralBase ||
+    (!esCardio && series.some((s) => s.pesoI > 0 || s.placasI > 0 || s.repsI > 0));
 
   const tieneDatos = series.some(
     (serie) =>
@@ -1290,10 +1428,28 @@ function construirSesionHistorial(
     (serie) => serie.completado && serie.estado !== 'no_hecha'
   ).length;
 
-  // Las filas de ejercicios que se saltaron en una sesión completada conservan
-  // la prescripción (peso/reps de la rutina) pero ninguna serie con ✓. No son
-  // historial real, así que se descartan.
-  if (!fila.completado && seriesCompletadas === 0) return null;
+  // Las filas de ejercicios que se saltaron por completo conservan solo la
+  // prescripción plana de la rutina sin resumen de ejecución ni carga real.
+  // En cambio, si el usuario registró series reales (p. ej. cargas unilaterales
+  // D/I, placas, kilos o splits) aunque olvidara pulsar ✓, sí se conservan en Previa.
+  const tieneResumenEjecutado =
+    parsed.detallesSets.length > 0 &&
+    series.some(
+      (s) =>
+        s.estado !== 'no_hecha' &&
+        (s.pesoD > 0 ||
+          s.placasD > 0 ||
+          s.pesoI > 0 ||
+          s.placasI > 0 ||
+          s.tiempoMin > 0 ||
+          s.distancia > 0 ||
+          s.velocidad > 0 ||
+          s.rir !== null ||
+          s.drops.length > 0)
+    );
+  if (!fila.completado && seriesCompletadas === 0 && !tieneResumenEjecutado) {
+    return null;
+  }
 
   let mejorPeso = 0;
   let repsMejorPeso = 0;
@@ -1328,7 +1484,7 @@ function construirSesionHistorial(
   for (const serie of series) {
     if (serie.estado === 'no_hecha') continue;
     if (esCardio || serie.esCardio) {
-      if (!serie.completado) continue;
+      if (!serie.completado && seriesCompletadas > 0) continue;
       tiempoTotalMin += serie.tiempoMin;
       mejorTiempoSplitMin = Math.max(mejorTiempoSplitMin, serie.tiempoMin);
       distanciaTotalKm += serie.distancia;
@@ -1376,12 +1532,12 @@ function construirSesionHistorial(
     mejorReps = Math.max(mejorReps, serie.repsD, serie.repsI);
     totalReps +=
       serie.repsD +
-      (parsed.esUnilateral ? serie.repsI : 0) +
+      (esUnilateral ? serie.repsI : 0) +
       serie.drops.reduce((total, drop) => total + drop.reps, 0);
 
     const lados = [
       { peso: serie.pesoD, reps: serie.repsD },
-      ...(parsed.esUnilateral
+      ...(esUnilateral
         ? [{ peso: serie.pesoI, reps: serie.repsI }]
         : []),
     ];
@@ -1398,7 +1554,7 @@ function construirSesionHistorial(
 
     const ladosPlacas = [
       { placas: serie.placasD, reps: serie.repsD },
-      ...(parsed.esUnilateral
+      ...(esUnilateral
         ? [{ placas: serie.placasI, reps: serie.repsI }]
         : []),
     ];
@@ -1442,7 +1598,7 @@ function construirSesionHistorial(
       registro.plan_nombre?.trim() ||
       nombreDeRelacion(registro.planes_entrenamiento) ||
       null,
-    esUnilateral: parsed.esUnilateral,
+    esUnilateral,
     esCardio,
     series,
     seriesCompletadas,
@@ -1482,13 +1638,25 @@ async function obtenerNotasHistorial(
 
   for (let i = 0; i < registroIds.length; i += 100) {
     const lote = registroIds.slice(i, i + 100);
-    const { data, error } = await filtrarPorPropietario(
+    let { data, error } = await filtrarPorPropietario(
       supabase
         .from('ejercicios_registro')
         .select('registro_id, nombre, ejercicio_nombre')
         .in('registro_id', lote),
       usuarioId
     ).like('nombre', `${PREFIJO_NOTA_EJERCICIO}%`);
+
+    if (error && detectarColumnaOpcionalAusente(error) === 'ejercicio_nombre') {
+      const fallback = await filtrarPorPropietario(
+        supabase
+          .from('ejercicios_registro')
+          .select('registro_id, nombre')
+          .in('registro_id', lote),
+        usuarioId
+      ).like('nombre', `${PREFIJO_NOTA_EJERCICIO}%`);
+      data = (fallback.data as any) || [];
+      error = fallback.error;
+    }
 
     if (error) {
       console.warn('Error obteniendo notas del historial:', error);
@@ -1500,7 +1668,7 @@ async function obtenerNotasHistorial(
       if (
         parsed &&
         parsed.nota &&
-        normalizarNombreEjercicio(parsed.nombreEjercicio) === objetivo
+        normalizarNombreEjercicio(parsearEjercicioInfo({ nombre: parsed.nombreEjercicio }).nombreLimpio) === objetivo
       ) {
         notas.set(fila.registro_id, parsed.nota);
       }
@@ -1530,7 +1698,7 @@ export async function obtenerHistorialEjercicio(
   const primeraPalabra = sinAcentos(nombreLimpio.split(/\s+/)[0] || '');
   const usuarioId = await getUsuarioId();
 
-  const consultarHistorial = (select: string) => Promise.all([
+  const consultarHistorial = (select: string, usarColumnaEjercicioNombre = true) => Promise.all([
     filtrarPorPropietario(
       supabase
         .from('ejercicios_registro')
@@ -1539,14 +1707,16 @@ export async function obtenerHistorialEjercicio(
         .ilike('nombre', `%${nombreLimpio}%`),
       usuarioId
     ).order('creado_en', { ascending: false }),
-    filtrarPorPropietario(
-      supabase
-        .from('ejercicios_registro')
-        .select(select)
-        .eq('registros_entrenamiento.completado', true)
-        .eq('ejercicio_nombre', nombreLimpio),
-      usuarioId
-    ).order('creado_en', { ascending: false }),
+    usarColumnaEjercicioNombre
+      ? filtrarPorPropietario(
+          supabase
+            .from('ejercicios_registro')
+            .select(select)
+            .eq('registros_entrenamiento.completado', true)
+            .ilike('ejercicio_nombre', `%${nombreLimpio}%`),
+          usuarioId
+        ).order('creado_en', { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
     primeraPalabra.length >= 3
       ? filtrarPorPropietario(
           supabase
@@ -1559,10 +1729,17 @@ export async function obtenerHistorialEjercicio(
       : Promise.resolve({ data: [], error: null }),
   ]);
 
-  let resultados = await consultarHistorial(SELECT_HISTORIAL_EJERCICIO);
+  let selectActivo = SELECT_HISTORIAL_EJERCICIO;
+  let usarEjNombre = true;
+  let resultados = await consultarHistorial(selectActivo, usarEjNombre);
   if (resultados.some((resultado) => faltaColumnaDetallesJson(resultado.error))) {
-    // Conserva la previa para bases que todavía almacenan solo kg/reps.
-    resultados = await consultarHistorial(SELECT_HISTORIAL_EJERCICIO_SIN_DETALLES);
+    selectActivo = SELECT_HISTORIAL_EJERCICIO_SIN_DETALLES;
+    resultados = await consultarHistorial(selectActivo, usarEjNombre);
+  }
+  if (resultados.some((r) => detectarColumnaOpcionalAusente(r.error) === 'ejercicio_nombre')) {
+    usarEjNombre = false;
+    selectActivo = selectActivo.replace(/^\s*ejercicio_nombre,\s*$/m, '');
+    resultados = await consultarHistorial(selectActivo, false);
   }
   const [porNombre, porCampo, porPalabra] = resultados;
 

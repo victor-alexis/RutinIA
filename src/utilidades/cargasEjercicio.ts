@@ -8,6 +8,7 @@ export interface PreferenciaCargaEjercicio {
   pesoBase: number;
   kgPorPlaca: number | null;
   discosDisponibles: number[];
+  esUnilateral?: boolean;
 }
 
 export type PreferenciasCargaPorEjercicio = Record<string, PreferenciaCargaEjercicio>;
@@ -24,7 +25,11 @@ export const PREFERENCIA_CARGA_POR_DEFECTO: PreferenciaCargaEjercicio = {
 };
 
 export function normalizarNombreParaPreferencia(nombre: string): string {
-  return nombre
+  return (nombre || '')
+    .replace(/^\[U(NILATERAL)?\]\s*/i, '')
+    .replace(/^\(U(NILATERAL)?\)\s*/i, '')
+    .replace(/^\[D\/I\]\s*/i, '')
+    .replace(/^\(D\/I\)\s*/i, '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
@@ -56,6 +61,9 @@ export function normalizarPreferenciaCarga(
       : 0,
     kgPorPlaca: Number.isFinite(kgPorPlaca) && kgPorPlaca > 0 ? kgPorPlaca : null,
     discosDisponibles: [...new Set(disponibles)].sort((a, b) => b - a),
+    ...(typeof preferencia?.esUnilateral === 'boolean'
+      ? { esUnilateral: preferencia.esUnilateral }
+      : {}),
   };
 }
 
@@ -202,6 +210,7 @@ export function formatearPreviaSerie(serie: {
   repsI?: string;
   carga?: CargaSerie;
   cargaI?: CargaSerie;
+  esUnilateral?: boolean;
   esCardio?: boolean;
   tiempoCardio?: string;
   velocidad?: string;
@@ -238,16 +247,58 @@ export function formatearPreviaSerie(serie: {
     return partes.length > 0 ? partes.join(' · ') : undefined;
   }
 
-  const tienePlacas =
-    serie.carga?.tipo === 'placas' && Math.max(0, Math.floor(serie.carga.placas || 0)) > 0;
-  const tienePlacasI =
-    serie.cargaI?.tipo === 'placas' && Math.max(0, Math.floor(serie.cargaI.placas || 0)) > 0;
+  const placasD =
+    serie.carga?.tipo === 'placas' ? Math.max(0, Math.floor(serie.carga.placas || 0)) : 0;
+  const placasI =
+    serie.cargaI?.tipo === 'placas' ? Math.max(0, Math.floor(serie.cargaI.placas || 0)) : 0;
+  const tienePlacas = placasD > 0;
+  const tienePlacasI = placasI > 0;
   if (!serie.peso && !serie.pesoI && !serie.reps && !serie.repsI && !tienePlacas && !tienePlacasI) {
     return undefined;
   }
+
+  const usaUnilateral = Boolean(
+    serie.esUnilateral ||
+      (serie.pesoI && serie.pesoI !== serie.peso) ||
+      (serie.repsI && serie.repsI !== serie.reps) ||
+      (tienePlacasI && placasI !== placasD)
+  );
+
+  if (usaUnilateral) {
+    const usaPl = serie.carga?.tipo === 'placas' || tienePlacas || tienePlacasI;
+    const cargaD = usaPl
+      ? placasD > 0
+        ? `${placasD}pl`
+        : serie.peso
+        ? `${serie.peso}k`
+        : ''
+      : serie.peso
+      ? `${serie.peso}k`
+      : '';
+    const cargaI = usaPl
+      ? (placasI || placasD) > 0
+        ? `${placasI || placasD}pl`
+        : (serie.pesoI || serie.peso)
+        ? `${serie.pesoI || serie.peso}k`
+        : ''
+      : (serie.pesoI || serie.peso)
+      ? `${serie.pesoI || serie.peso}k`
+      : '';
+    const repsD = serie.reps || serie.repsI || '';
+    const repsI = serie.repsI || serie.reps || '';
+    const ladoD = [cargaD, repsD ? `×${repsD}` : ''].filter(Boolean).join('');
+    const ladoI = [cargaI, repsI ? `×${repsI}` : ''].filter(Boolean).join('');
+    if (ladoD && ladoI && ladoD !== ladoI) {
+      return `D ${ladoD}\nI ${ladoI}`;
+    }
+    if (ladoD || ladoI) {
+      return `${ladoD || ladoI} D/I`;
+    }
+  }
+
   const reps = serie.reps || serie.repsI || '—';
   if (serie.carga?.tipo === 'placas' || tienePlacas || tienePlacasI) {
-    const placas = Math.max(0, Math.floor(serie.carga?.placas || serie.cargaI?.placas || 0));
+    const placas = Math.max(placasD, placasI);
     if (placas > 0) return `${placas} pl × ${reps}`;
     if (serie.peso || serie.pesoI) return `${serie.peso || serie.pesoI} kg × ${reps}`;
     return reps !== '—' ? `${reps} reps` : undefined;

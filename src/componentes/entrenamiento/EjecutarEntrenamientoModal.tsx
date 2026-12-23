@@ -39,10 +39,12 @@ import {
 } from '../../servicios/registros';
 import type { SesionHistorialEjercicio } from '../../servicios/registros';
 import {
+  actualizarModalidadEjercicioEnRutina,
   agregarEjercicioARutina,
   guardarOrdenEnRutina,
   reemplazarEjercicioEnRutina,
 } from '../../servicios/rutinas';
+import { emitirCambioDatos } from '../../utilidades/sincronizacion';
 import { seguro, mostrarMensaje } from '../../utilidades/errores';
 import { parsearEjercicioInfo } from '../../utilidades/ejercicios';
 import { ordenarPorOrdenSesion, reordenarEjercicios } from '../../utilidades/reordenar';
@@ -278,28 +280,52 @@ function inferirModoCardio(serie?: Pick<SerieEjecucion, 'velocidad' | 'distancia
 
 function serializarSeries(ej: EjercicioState, ordenSesion: number): string {
   const esCardio = detectarCardio(ej.nombre, ej.esCardio);
-  return JSON.stringify(ej.series.map((s) => ({
-    carga: esCardio ? null : s.carga || null,
-    cargaI: esCardio ? null : s.cargaI || null,
-    estado: s.estado || 'normal',
-    tipo: s.tipo || 'normal',
-    repsMin: s.repsMin ?? null,
-    repsMax: s.repsMax ?? null,
-    esRestPause: Boolean(s.esRestPause),
-    origenSesion: ej.origenSesion || 'rutina',
-    ordenSesion,
-    ...(esCardio ? {
-      esCardio: true,
-      tiempo: s.tiempoCardio || '',
-      velocidad: s.velocidad || '',
-      distancia: s.distancia || '',
-      ritmo: s.ritmo || '',
-      nivelCardio: s.nivelCardio || '',
-      intensidad: s.intensidad || '',
-      modoTiempo: ej.modoTiempo || 'min',
-      modoMetricaCardio: ej.modoMetricaCardio || 'velocidad',
-    } : {}),
-  })));
+  const esUni = !esCardio && Boolean(ej.esUnilateral);
+  return JSON.stringify(ej.series.map((s) => {
+    let cargaIMirrored = s.cargaI || null;
+    if (
+      esUni &&
+      s.carga?.tipo === 'placas' &&
+      (s.carga.placas || 0) > 0 &&
+      (!cargaIMirrored || (cargaIMirrored.tipo === 'placas' && !cargaIMirrored.placas)) &&
+      !s.pesoI
+    ) {
+      cargaIMirrored = { tipo: 'placas', placas: s.carga.placas };
+    }
+    return {
+      carga: esCardio ? null : s.carga || null,
+      cargaI: esCardio ? null : cargaIMirrored,
+      esUnilateral: esUni,
+      pesoD: esCardio ? '' : s.peso || '',
+      repsD: esCardio ? '' : s.reps || '',
+      pesoI: esUni ? (s.pesoI !== undefined && s.pesoI !== '' ? s.pesoI : s.peso || '') : '',
+      repsI: esUni ? (s.repsI !== undefined && s.repsI !== '' ? s.repsI : s.reps || '') : '',
+      rir: esCardio ? '' : s.rir || '',
+      nota: s.nota || '',
+      completado: Boolean(s.completado && s.estado !== 'no_hecha'),
+      repsParciales: esCardio ? 0 : s.repsParciales || 0,
+      esDropset: !esCardio && Boolean(s.esDropset && s.drops && s.drops.length > 0),
+      drops: !esCardio && s.esDropset && s.drops ? s.drops : [],
+      estado: s.estado || 'normal',
+      tipo: s.tipo || 'normal',
+      repsMin: s.repsMin ?? null,
+      repsMax: s.repsMax ?? null,
+      esRestPause: Boolean(s.esRestPause),
+      origenSesion: ej.origenSesion || 'rutina',
+      ordenSesion,
+      ...(esCardio ? {
+        esCardio: true,
+        tiempo: s.tiempoCardio || '',
+        velocidad: s.velocidad || '',
+        distancia: s.distancia || '',
+        ritmo: s.ritmo || '',
+        nivelCardio: s.nivelCardio || '',
+        intensidad: s.intensidad || '',
+        modoTiempo: ej.modoTiempo || 'min',
+        modoMetricaCardio: ej.modoMetricaCardio || 'velocidad',
+      } : {}),
+    };
+  }));
 }
 function crearSerieVacia(): SerieEjecucion {
   return {
@@ -565,6 +591,7 @@ export default function EjecutarEntrenamientoModal({
   // SNACKBAR CON DESHACER / ACCIÓN (6 SEGUNDOS)
   const [snackbar, setSnackbar] = useState<{ mensaje: string; onDeshacer?: () => void; textoAccion?: string } | null>(null);
   const snackbarTimerRef = useRef<any>(null);
+  const syncDiaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mostrarSnackbar = (mensaje: string, onDeshacer?: () => void, textoAccion?: string) => {
     if (snackbarTimerRef.current) clearTimeout(snackbarTimerRef.current);
     setSnackbar({ mensaje, onDeshacer, textoAccion });
@@ -575,6 +602,7 @@ export default function EjecutarEntrenamientoModal({
   useEffect(
     () => () => {
       if (snackbarTimerRef.current) clearTimeout(snackbarTimerRef.current);
+      if (syncDiaTimerRef.current) clearTimeout(syncDiaTimerRef.current);
     },
     []
   );
@@ -623,34 +651,49 @@ export default function EjecutarEntrenamientoModal({
     let cancelado = false;
     const claveObjetivo = claveSesion;
     const cargarSesion = async () => {
-      const borradorPrevio = await obtenerBorradorSesion(registro.id);
+      const [borradorPrevio, prefsLocales] = await Promise.all([
+        obtenerBorradorSesion(registro.id),
+        leerPreferenciasCarga().catch(() => ({} as Record<string, ReturnType<typeof normalizarPreferenciaCarga>>)),
+      ]);
       if (cancelado) return;
+      setPreferenciasCarga(prefsLocales);
       let parsedEjercicios: EjercicioState[] = [];
       let notasTexto = '';
       if (!esModoResumen && borradorPrevio && borradorPrevio.ejerciciosState && borradorPrevio.ejerciciosState.length > 0) {
-        parsedEjercicios = borradorPrevio.ejerciciosState.map((ej) => ({
-          ...ej,
-          esCardio: detectarCardio(ej.nombre, ej.esCardio),
-          esUnilateral: ej.esUnilateral ?? parsearEjercicioInfo({ nombre: ej.nombre }).esUnilateral,
-          series: ej.series.map((s) => {
-            const estado = s.estado || (s.tipo === 'fallo' ? 'fallo' : 'normal');
-            return {
-              ...s,
-              repsParciales: s.repsParciales || 0,
-              tieneParciales: Boolean(s.tieneParciales || (s.repsParciales && s.repsParciales > 0)),
-              esDropset: Boolean(s.esDropset || (s.drops && s.drops.length > 0)),
-              esRestPause: Boolean(s.esRestPause),
-              drops: s.drops ? s.drops.map((d) => ({ ...d })) : [],
-              estado,
-              tipo: s.tipo || (estado === 'fallo' ? 'fallo' : 'normal'),
-              // Un estado no_hecha nunca puede quedar completado; fallo en RIR mantiene el check actual.
-              completado: estado === 'no_hecha' ? false : s.completado,
-              rir: estado === 'fallo' && !s.rir ? '0' : s.rir,
-              repsMin: s.repsMin,
-              repsMax: s.repsMax,
-            };
-          }),
-        }));
+        parsedEjercicios = borradorPrevio.ejerciciosState.map((ej) => {
+          const esCardioEj = detectarCardio(ej.nombre, ej.esCardio);
+          const prefEj = prefsLocales[normalizarNombreParaPreferencia(ej.nombre)];
+          const esUniRestaurado = !esCardioEj && (
+            typeof ej.esUnilateral === 'boolean'
+              ? ej.esUnilateral
+              : typeof prefEj?.esUnilateral === 'boolean'
+              ? prefEj.esUnilateral
+              : parsearEjercicioInfo({ nombre: ej.nombre }).esUnilateral
+          );
+          return {
+            ...ej,
+            esCardio: esCardioEj,
+            esUnilateral: esUniRestaurado,
+            series: ej.series.map((s) => {
+              const estado = s.estado || (s.tipo === 'fallo' ? 'fallo' : 'normal');
+              return {
+                ...s,
+                repsParciales: s.repsParciales || 0,
+                tieneParciales: Boolean(s.tieneParciales || (s.repsParciales && s.repsParciales > 0)),
+                esDropset: Boolean(s.esDropset || (s.drops && s.drops.length > 0)),
+                esRestPause: Boolean(s.esRestPause),
+                drops: s.drops ? s.drops.map((d) => ({ ...d })) : [],
+                estado,
+                tipo: s.tipo || (estado === 'fallo' ? 'fallo' : 'normal'),
+                // Un estado no_hecha nunca puede quedar completado; fallo en RIR mantiene el check actual.
+                completado: estado === 'no_hecha' ? false : s.completado,
+                rir: estado === 'fallo' && !s.rir ? '0' : s.rir,
+                repsMin: s.repsMin,
+                repsMax: s.repsMax,
+              };
+            }),
+          };
+        });
         notasTexto = borradorPrevio.notasSesion || '';
       } else {
         const notaSesionGuardada = parsearNotasSesion(registro.notas);
@@ -660,7 +703,10 @@ export default function EjecutarEntrenamientoModal({
         (registro.ejercicios_registro || []).forEach((fila) => {
           const parsed = parsearNotaEjercicio(fila as any);
           if (parsed && parsed.nota) {
-            notasEjercicio.set(parsed.nombreEjercicio.trim().toLowerCase(), parsed.nota);
+            const clave =
+              normalizarNombreEjercicio(parsearEjercicioInfo({ nombre: parsed.nombreEjercicio }).nombreLimpio) ||
+              parsed.nombreEjercicio.trim().toLowerCase();
+            notasEjercicio.set(clave, parsed.nota);
           }
         });
         const obsExistente = (registro.ejercicios_registro || []).find((e) =>
@@ -678,81 +724,134 @@ export default function EjecutarEntrenamientoModal({
         );
         parsedEjercicios = ejsPure.map((e, ejIdx) => {
           const parsed = parsearEjercicioInfo(e);
-          let cargasGuardadas: { carga?: CargaSerie | null; cargaI?: CargaSerie | null }[] = [];
+          let cargasGuardadas: any[] = [];
           try { cargasGuardadas = JSON.parse((e as any).detalles_json || '[]'); } catch { cargasGuardadas = []; }
-          const numSeries = e.series || parsed.detallesSets.length || 1;
+          const tieneSeriesEnJson =
+            cargasGuardadas.length > 1 ||
+            cargasGuardadas.some(
+              (c) =>
+                c?.pesoD ||
+                c?.repsD ||
+                c?.pesoI ||
+                c?.repsI ||
+                c?.carga ||
+                c?.tiempo ||
+                typeof c?.completado === 'boolean'
+            );
+          const numSeries = tieneSeriesEnJson
+            ? Math.max(cargasGuardadas.length, parsed.detallesSets.length, Number(e.series) || 0, 1)
+            : parsed.detallesSets.length > 0
+            ? Math.max(parsed.detallesSets.length, Number(e.series) || 0, 1)
+            : Number(e.series) || 1;
+          const esCardioEj = detectarCardio(parsed.nombreLimpio, parsed.esCardio);
+          const prefEj = prefsLocales[normalizarNombreParaPreferencia(parsed.nombreLimpio)];
+          const tieneUniExplicitoJson = cargasGuardadas.some((c) => typeof c?.esUnilateral === 'boolean');
+          const esUniEj =
+            !esCardioEj &&
+            (parsed.detallesSets.some((d) => Boolean(d.pesoI || d.repsI || d.placasI))
+              ? true
+              : tieneUniExplicitoJson
+              ? Boolean(cargasGuardadas.find((c) => typeof c?.esUnilateral === 'boolean')?.esUnilateral)
+              : parsed.esUnilateral
+              ? true
+              : typeof prefEj?.esUnilateral === 'boolean'
+              ? prefEj.esUnilateral
+              : false);
           const seriesArray: SerieEjecucion[] = Array.from({ length: numSeries }, (_, i) => {
             const sDetail = parsed.detallesSets[i];
-            let pesoStr = sDetail?.pesoD || (e.peso ? e.peso.toString() : '');
-            let repsStr = sDetail?.repsD || (e.repeticiones ? e.repeticiones.toString() : '');
-            let pesoIStr = sDetail?.pesoI || '';
-            let repsIStr = sDetail?.repsI || '';
-            let rirStr = sDetail?.rir || '';
-            let notaStr = sDetail?.nota || '';
-            if (!sDetail?.pesoD && sDetail?.resumen) {
+            const detJson = cargasGuardadas[i] || {};
+            let pesoStr = detJson.pesoD || sDetail?.pesoD || (e.peso ? e.peso.toString() : '');
+            let repsStr = detJson.repsD || sDetail?.repsD || (e.repeticiones ? e.repeticiones.toString() : '');
+            let pesoIStr = detJson.pesoI || sDetail?.pesoI || '';
+            let repsIStr = detJson.repsI || sDetail?.repsI || '';
+            let rirStr = detJson.rir || sDetail?.rir || '';
+            let notaStr = detJson.nota || sDetail?.nota || '';
+            if (!sDetail?.pesoD && !detJson.pesoD && sDetail?.resumen) {
               const matchK = sDetail.resumen.match(/(\d+(\.\d+)?)k/);
               if (matchK) pesoStr = matchK[1];
               const matchR = sDetail.resumen.match(/(\d+)r/);
               if (matchR) repsStr = matchR[1];
             }
-            const rParciales = sDetail?.repsParciales || 0;
+            const rParciales = detJson.repsParciales || sDetail?.repsParciales || 0;
             const tieneP = Boolean(sDetail?.tieneParciales || rParciales > 0);
-            const esDrop = Boolean(sDetail?.esDropset || (sDetail?.drops && sDetail.drops.length > 0));
-            const dropsArray: DropItemEjecucion[] = (sDetail?.drops || []).map((d) => ({
-              orden: d.orden,
-              kg: d.kg,
-              reps: d.reps,
-              rir: d.rir,
+            const dropsFuente = Array.isArray(detJson.drops) && detJson.drops.length > 0 ? detJson.drops : (sDetail?.drops || []);
+            const esDrop = Boolean(detJson.esDropset || sDetail?.esDropset || dropsFuente.length > 0);
+            const dropsArray: DropItemEjecucion[] = dropsFuente.map((d: any, dIdx: number) => ({
+              orden: d.orden || dIdx + 1,
+              kg: d.kg != null ? String(d.kg) : '',
+              reps: d.reps != null ? String(d.reps) : '',
+              rir: d.rir != null ? String(d.rir) : undefined,
             }));
             const estado =
-              (cargasGuardadas[i] as any)?.estado ||
+              detJson.estado ||
               sDetail?.estado ||
-              ((cargasGuardadas[i] as any)?.tipo === 'fallo' ? 'fallo' : 'normal');
+              (detJson.tipo === 'fallo' ? 'fallo' : 'normal');
+            const cargaD =
+              detJson.carga ||
+              (sDetail?.placasD ? { tipo: 'placas' as const, placas: Number(sDetail.placasD) || 0 } : undefined) ||
+              (!tieneSeriesEnJson && !parsed.detallesSets.length && prefEj?.tipo && prefEj.tipo !== 'kg'
+                ? crearCargaInicial(prefEj)
+                : undefined);
+            const cargaI =
+              detJson.cargaI ||
+              (sDetail?.placasI ? { tipo: 'placas' as const, placas: Number(sDetail.placasI) || 0 } : undefined) ||
+              (esUniEj && cargaD ? { ...cargaD } : undefined);
             return {
               id: i.toString() + Math.random().toString(),
               peso: pesoStr,
               reps: repsStr,
               pesoI: pesoIStr,
               repsI: repsIStr,
-              carga: cargasGuardadas[i]?.carga || undefined,
-              cargaI: cargasGuardadas[i]?.cargaI || undefined,
+              carga: cargaD,
+              cargaI,
               rir: estado === 'fallo' && !rirStr ? '0' : rirStr,
               nota: notaStr,
               completado:
                 estado === 'no_hecha'
                   ? false
+                  : typeof detJson.completado === 'boolean'
+                  ? detJson.completado
                   : sDetail
                   ? sDetail.completado
                   : Boolean(e.completado),
               repsParciales: rParciales,
               tieneParciales: tieneP,
               esDropset: esDrop,
-              esRestPause: Boolean((cargasGuardadas[i] as any)?.esRestPause),
+              esRestPause: Boolean(detJson.esRestPause || sDetail?.esRestPause),
               drops: dropsArray,
               estado,
-              tipo: (cargasGuardadas[i] as any)?.tipo || sDetail?.tipo || 'normal',
-              repsMin: (cargasGuardadas[i] as any)?.repsMin ?? sDetail?.repsMin ?? undefined,
-              repsMax: (cargasGuardadas[i] as any)?.repsMax ?? sDetail?.repsMax ?? undefined,
-              tiempoCardio: sDetail?.tiempoCardio || (cargasGuardadas[i] as any)?.tiempo || '',
-              velocidad: sDetail?.velocidad || (cargasGuardadas[i] as any)?.velocidad || '',
-              distancia: sDetail?.distancia || (cargasGuardadas[i] as any)?.distancia || '',
-              ritmo: sDetail?.ritmo || (cargasGuardadas[i] as any)?.ritmo || '',
-              nivelCardio: sDetail?.nivelCardio || (cargasGuardadas[i] as any)?.nivelCardio || '',
-              intensidad: sDetail?.intensidad || (cargasGuardadas[i] as any)?.intensidad || '',
+              tipo: detJson.tipo || sDetail?.tipo || 'normal',
+              repsMin: detJson.repsMin ?? sDetail?.repsMin ?? undefined,
+              repsMax: detJson.repsMax ?? sDetail?.repsMax ?? undefined,
+              tiempoCardio: sDetail?.tiempoCardio || detJson.tiempo || '',
+              velocidad: sDetail?.velocidad || detJson.velocidad || '',
+              distancia: sDetail?.distancia || detJson.distancia || '',
+              ritmo: sDetail?.ritmo || detJson.ritmo || '',
+              nivelCardio: sDetail?.nivelCardio || detJson.nivelCardio || '',
+              intensidad: sDetail?.intensidad || detJson.intensidad || '',
             };
           });
+          const claveNotaEj =
+            normalizarNombreEjercicio(parsed.nombreLimpio) ||
+            parsed.nombreLimpio.trim().toLowerCase();
           return {
             id: e.id,
             nombre: parsed.nombreLimpio,
-            esCardio: detectarCardio(parsed.nombreLimpio, parsed.esCardio),
-            esUnilateral: !parsed.esCardio && parsed.esUnilateral,
+            esCardio: esCardioEj,
+            esUnilateral: esUniEj,
+            modoKg: inferirTipoCargaDesdeSeries(seriesArray) !== 'kg'
+              ? inferirTipoCargaDesdeSeries(seriesArray)
+              : prefEj?.tipo,
             modoTiempo: (cargasGuardadas[0] as any)?.modoTiempo || (seriesArray[0]?.tiempoCardio?.includes(':') ? 'mmss' : 'min'),
             modoMetricaCardio: (cargasGuardadas[0] as any)?.modoMetricaCardio || inferirModoCardio(seriesArray[0]),
             series: seriesArray,
             sustituye_a_nombre: parsed.sustituyeANombre || (e as any).sustituye_a_nombre || null,
             sustituye_a_ejercicio_id: (e as any).sustituye_a_ejercicio_id || null,
             sustitucion_alcance: (e as any).sustitucion_alcance || null,
-            notaEjercicio: notasEjercicio.get(parsed.nombreLimpio.trim().toLowerCase()) || '',
+            notaEjercicio:
+              notasEjercicio.get(claveNotaEj) ||
+              notasEjercicio.get(parsed.nombreLimpio.trim().toLowerCase()) ||
+              '',
             origenSesion: (cargasGuardadas[0] as any)?.origenSesion || 'rutina',
             ordenSesion:
               typeof e.orden === 'number' && Number.isFinite(e.orden)
@@ -771,7 +870,7 @@ export default function EjecutarEntrenamientoModal({
       setEjercicioActivoIndex(indiceRestaurado);
       // Guardar borrador inicial solo si la sesión está en curso o nueva (no en modo resumen)
       if (!esModoResumen) {
-        const nombreRutina = registro.rutinas?.nombre || 'Entrenamiento';
+        const nombreRutina = registro.rutina_nombre || registro.rutinas?.nombre || 'Entrenamiento';
         await guardarBorradorSesion(registro.id, {
           nombreRutina,
           fechaISO: registro.fecha,
@@ -995,7 +1094,13 @@ export default function EjecutarEntrenamientoModal({
     const hist = historialMap[claveHistorialEjercicio(ejActivo.nombre)] ?? historialMap[ejActivo.nombre];
     return ejActivo.series.map((s, sIdx) => {
       const prevSet = hist?.series[sIdx];
-      const previaStr = prevSet ? formatearPreviaSerie({ ...prevSet, esCardio: ejActivo.esCardio }) : undefined;
+      const previaStr = prevSet
+        ? formatearPreviaSerie({
+            ...prevSet,
+            esCardio: ejActivo.esCardio,
+            esUnilateral: ejActivo.esUnilateral,
+          })
+        : undefined;
       return {
         id: s.id,
         setNum: sIdx + 1,
@@ -1151,13 +1256,56 @@ export default function EjecutarEntrenamientoModal({
     setSegundosTranscurridos(calcularSegundosTranscurridos(nuevoSt));
     await emitirCambioSesionActiva();
   };
+  /**
+   * Sincroniza en segundo plano la estructura del día actual (unilateralidad,
+   * cantidad de series agregadas/quitadas y orden de ejercicios) con Supabase,
+   * sin marcar la sesión como finalizada.
+   */
+  const programarPersistenciaEstructuraDia = (lista: EjercicioState[]) => {
+    if (!registro || esModoResumen || registro.id.startsWith('local_')) return;
+    if (syncDiaTimerRef.current) clearTimeout(syncDiaTimerRef.current);
+    const registroId = registro.id;
+    const snapshot = lista.map((ej, idx) => ({ ...ej, ordenSesion: idx + 1 }));
+    syncDiaTimerRef.current = setTimeout(() => {
+      void (async () => {
+        try {
+          const idsConOrden: { id: string; orden: number }[] = [];
+          for (let idx = 0; idx < snapshot.length; idx++) {
+            const ej = snapshot[idx];
+            if (esIdTemporal(ej.id)) continue;
+            const payload = construirPayloadEjercicio(ej);
+            await actualizarEjecucionEjercicio(ej.id, {
+              nombre: payload.nombreConDetalle,
+              series: payload.numSeriesTotal,
+              repeticiones: payload.repsPrimera,
+              peso: payload.pesoPrimero,
+              orden: idx,
+              ejercicio_nombre: ej.nombre,
+              detalles_json: serializarSeries(ej, idx + 1),
+            });
+            idsConOrden.push({ id: ej.id, orden: idx });
+          }
+          if (idsConOrden.length > 0) {
+            await actualizarOrdenEjerciciosRegistro(idsConOrden);
+          }
+          // Asegura que el registro actual no quede desactualizado en memoria de Home/Calendario
+          if (registro.id === registroId) {
+            emitirCambioDatos();
+          }
+        } catch (err) {
+          console.warn('Auto-persistencia de estructura del día omitida:', err);
+        }
+      })();
+    }, 450);
+  };
+
   const guardarDraftAuto = (
     nextState: EjercicioState[],
     nTexto: string = notasSesion,
     indiceActivo: number = ejercicioActivoIndexRef.current
   ) => {
     if (!registro || esModoResumen) return;
-    const nombreRutina = registro.rutinas?.nombre || 'Entrenamiento';
+    const nombreRutina = registro.rutina_nombre || registro.rutinas?.nombre || 'Entrenamiento';
     guardarBorradorSesion(registro.id, {
       nombreRutina,
       fechaISO: registro.fecha,
@@ -1199,7 +1347,7 @@ export default function EjecutarEntrenamientoModal({
           ej.sustitucion_alcance === 'solo_hoy' ? ej.sustituye_a_nombre : null,
         origenSesion: ej.origenSesion,
       }));
-      const { actualizados, total } = await guardarOrdenEnRutina(rutinaId, referencias);
+      const { actualizados, total } = await guardarOrdenEnRutina(rutinaId, referencias, registro?.id);
 
       if (total === 0) {
         mostrarSnackbar('La rutina ya no existe. El orden de hoy se mantiene.');
@@ -1262,6 +1410,7 @@ export default function EjecutarEntrenamientoModal({
     nuevoIndice = fijarIndiceActivo(nuevoIndice, reordenado.length);
     setFocusTeclado(null);
     guardarDraftAuto(reordenado, notasSesion, nuevoIndice);
+    programarPersistenciaEstructuraDia(reordenado);
 
     if (registro.rutina_id) {
       mostrarSnackbar(
@@ -1284,6 +1433,7 @@ export default function EjecutarEntrenamientoModal({
           restaurado.length
         );
         guardarDraftAuto(restaurado, notasSesion, indiceRestaurado);
+        programarPersistenciaEstructuraDia(restaurado);
       });
     }
   };
@@ -1317,6 +1467,22 @@ export default function EjecutarEntrenamientoModal({
     });
   };
   const establecerUnilateralEjercicio = (ejIdx: number, activar: boolean) => {
+    const ejObjetivo = ejerciciosState[ejIdx];
+    if (ejObjetivo) {
+      const clavePref = normalizarNombreParaPreferencia(ejObjetivo.nombre);
+      const prefActual = preferenciasCarga[clavePref] || PREFERENCIA_CARGA_POR_DEFECTO;
+      const prefNueva = { ...prefActual, esUnilateral: activar };
+      guardarPreferenciaCarga(ejObjetivo.nombre, prefNueva).catch(() => undefined);
+      setPreferenciasCarga((prev) => ({ ...prev, [clavePref]: prefNueva }));
+      if (registro?.rutina_id && ejObjetivo.origenSesion !== 'solo_hoy') {
+        actualizarModalidadEjercicioEnRutina(
+          registro.rutina_id,
+          ejObjetivo.nombre,
+          activar,
+          ejObjetivo.sustituye_a_nombre
+        ).catch(() => undefined);
+      }
+    }
     setEjerciciosState((prev) => {
       const next = prev.map((ej, i) => {
         if (i !== ejIdx || ej.esUnilateral === activar) return ej;
@@ -1341,6 +1507,7 @@ export default function EjecutarEntrenamientoModal({
         };
       });
       guardarDraftAuto(next);
+      programarPersistenciaEstructuraDia(next);
       return next;
     });
   };
@@ -1471,6 +1638,7 @@ export default function EjecutarEntrenamientoModal({
         };
       });
       guardarDraftAuto(next);
+      programarPersistenciaEstructuraDia(next);
       return next;
     });
   };
@@ -1494,6 +1662,7 @@ export default function EjecutarEntrenamientoModal({
         };
       });
       guardarDraftAuto(next);
+      programarPersistenciaEstructuraDia(next);
       return next;
     });
   };
@@ -1753,18 +1922,29 @@ export default function EjecutarEntrenamientoModal({
           ? ej.series[sIdx - 1]?.pesoI
           : ej.series[sIdx - 1]?.peso;
       }
-      const cargaPrevia = campo === 'pesoI' ? hist?.series[sIdx]?.cargaI : hist?.series[sIdx]?.carga;
+      const cargaPrevia =
+        campo === 'pesoI'
+          ? hist?.series[sIdx]?.cargaI || hist?.series[sIdx]?.carga
+          : hist?.series[sIdx]?.carga;
       const tipoPrevio = cargaPrevia?.tipo ?? 'kg';
       if (modoActual !== tipoPrevio) return undefined;
       return tipoPrevio === 'placas'
         ? String(cargaPrevia?.placas || 0)
+        : campo === 'pesoI'
+        ? hist?.series[sIdx]?.pesoI || hist?.series[sIdx]?.peso
         : hist?.series[sIdx]?.peso;
     }
     if (campo === 'reps' || campo === 'repsI') {
-      if (sIdx > 0 && ej.series[sIdx - 1]?.reps) {
-        return ej.series[sIdx - 1].reps;
+      if (sIdx > 0) {
+        const repAnt =
+          campo === 'repsI'
+            ? ej.series[sIdx - 1]?.repsI || ej.series[sIdx - 1]?.reps
+            : ej.series[sIdx - 1]?.reps;
+        if (repAnt) return repAnt;
       }
-      return hist?.series[sIdx]?.reps;
+      return campo === 'repsI'
+        ? hist?.series[sIdx]?.repsI || hist?.series[sIdx]?.reps
+        : hist?.series[sIdx]?.reps;
     }
     return undefined;
   };
@@ -1865,6 +2045,7 @@ export default function EjecutarEntrenamientoModal({
           return { ...ej, series: nuevas };
         });
         guardarDraftAuto(next);
+        programarPersistenciaEstructuraDia(next);
         return next;
       });
     });
@@ -1880,6 +2061,7 @@ export default function EjecutarEntrenamientoModal({
         };
       });
       guardarDraftAuto(next);
+      programarPersistenciaEstructuraDia(next);
       return next;
     });
   };
@@ -1895,10 +2077,9 @@ export default function EjecutarEntrenamientoModal({
       const next = prev.map((ej, i) => {
         if (i !== ejIndex) return ej;
         const preferencia = obtenerPreferenciaEjercicio(ej);
-        const nuevasSeries = ej.series.map((serie, serieIdx) => {
-          const historica =
-            seriesOrigen[serieIdx] || seriesOrigen[seriesOrigen.length - 1];
-          if (!historica) return serie;
+        const esUniAplicado = !sesion.esCardio && Boolean(sesion.esUnilateral || ej.esUnilateral);
+        const nuevasSeries = seriesOrigen.map((historica, serieIdx) => {
+          const baseSerie = ej.series[serieIdx] || crearSerieVacia();
           const cargaClonada = historica.carga
             ? {
                 ...historica.carga,
@@ -1910,6 +2091,8 @@ export default function EjecutarEntrenamientoModal({
                 ...historica.cargaI,
                 discosPorLado: historica.cargaI.discosPorLado?.map((d) => ({ ...d })),
               }
+            : esUniAplicado && cargaClonada
+            ? { ...cargaClonada }
             : undefined;
           let peso = historica.pesoD > 0 ? String(historica.pesoD) : '';
           let pesoI = historica.pesoI > 0 ? String(historica.pesoI) : '';
@@ -1920,7 +2103,10 @@ export default function EjecutarEntrenamientoModal({
             pesoI = recalcularPesoDeCarga(cargaIClonada, preferencia, '').peso;
           }
           return {
-            ...serie,
+            ...baseSerie,
+            id: baseSerie.id || generarIdTemporal(),
+            completado: false,
+            estado: 'normal' as const,
             tiempoCardio: historica.tiempoCardio || '',
             velocidad: historica.velocidad > 0 ? String(historica.velocidad) : '',
             distancia: historica.distancia > 0 ? String(historica.distancia) : '',
@@ -1952,6 +2138,7 @@ export default function EjecutarEntrenamientoModal({
         });
         return {
           ...ej,
+          esUnilateral: esUniAplicado,
           esCardio: sesion.esCardio || ej.esCardio,
           modoTiempo: (seriesOrigen[0]?.tiempoCardio?.includes(':') ? 'mmss' : 'min') as ModoTiempoCardio,
           modoMetricaCardio: sesion.series[0]?.modoMetricaCardio || inferirModoCardio(nuevasSeries[0]),
@@ -1960,6 +2147,7 @@ export default function EjecutarEntrenamientoModal({
         };
       });
       guardarDraftAuto(next);
+      programarPersistenciaEstructuraDia(next);
       return next;
     });
     mostrarSnackbar(
@@ -2026,12 +2214,15 @@ export default function EjecutarEntrenamientoModal({
         [clave]: histNuevo,
       }));
     }
-    const esUnilateralNuevo = parsearEjercicioInfo({
-      nombre: nombreNuevoLimpio,
-    }).esUnilateral;
     const preferenciaNueva =
       (await leerPreferenciasCarga())[normalizarNombreParaPreferencia(nombreNuevoLimpio)] ||
       PREFERENCIA_CARGA_POR_DEFECTO;
+    const esCardioNuevo = detectarCardio(nombreNuevoLimpio);
+    const esUnilateralNuevo =
+      !esCardioNuevo &&
+      (typeof preferenciaNueva.esUnilateral === 'boolean'
+        ? preferenciaNueva.esUnilateral
+        : parsearEjercicioInfo({ nombre: nombreNuevoLimpio }).esUnilateral);
     const seriesNuevas: SerieEjecucion[] =
       modo === 'rutina'
         ? heredarSeries(ejActual.series)
@@ -2117,6 +2308,12 @@ export default function EjecutarEntrenamientoModal({
       if (historial) setHistorialMap((prev) => ({ ...prev, [claveHistorialEjercicio(nombreLimpio)]: historial }));
       const preferencia = (await leerPreferenciasCarga())[normalizarNombreParaPreferencia(nombreLimpio)] || PREFERENCIA_CARGA_POR_DEFECTO;
       const parseado = parsearEjercicioInfo({ nombre: nombreLimpio });
+      const esCardioNuevo = detectarCardio(nombreLimpio, parseado.esCardio);
+      const esUnilateralNuevo =
+        !esCardioNuevo &&
+        (typeof preferencia.esUnilateral === 'boolean'
+          ? preferencia.esUnilateral
+          : parseado.esUnilateral);
       const seriesBase: SerieEjecucion[] = historial?.series.length
         ? historial.series.map((serie: any) => ({
             ...crearSerieVacia(),
@@ -2133,7 +2330,7 @@ export default function EjecutarEntrenamientoModal({
             pesoI: serie.pesoI || '',
             repsI: serie.repsI || '',
             carga: serie.carga || crearCargaInicial(preferencia),
-            cargaI: serie.cargaI || (parseado.esUnilateral ? crearCargaInicial(preferencia) : undefined),
+            cargaI: serie.cargaI || (esUnilateralNuevo ? crearCargaInicial(preferencia) : undefined),
             rir: serie.rir || '',
             repsParciales: serie.repsParciales || 0,
             tieneParciales: Boolean(serie.repsParciales),
@@ -2145,16 +2342,17 @@ export default function EjecutarEntrenamientoModal({
         : Array.from({ length: 3 }, () => {
             const serie = crearSerieVacia();
             serie.carga = crearCargaInicial(preferencia);
-            if (parseado.esUnilateral) serie.cargaI = crearCargaInicial(preferencia);
+            if (esUnilateralNuevo) serie.cargaI = crearCargaInicial(preferencia);
             return serie;
           });
       const indexInsercion = Math.min(Math.max(posicion, 0), ejerciciosState.length);
       const origenSesion = modo === 'solo_hoy' ? 'solo_hoy' : 'rutina';
+      const nombreParaGuardar = esUnilateralNuevo ? `[U] ${nombreLimpio}` : nombreLimpio;
       const newEjercicio: EjercicioState = {
         id: generarIdTemporal(),
         nombre: nombreLimpio,
-        esUnilateral: parseado.esUnilateral,
-        esCardio: detectarCardio(nombreLimpio, parseado.esCardio),
+        esUnilateral: esUnilateralNuevo,
+        esCardio: esCardioNuevo,
         series: seriesBase,
         notaEjercicio: '',
         origenSesion,
@@ -2167,24 +2365,26 @@ export default function EjecutarEntrenamientoModal({
         if (!registro.rutina_id) throw new Error('Este entrenamiento no está vinculado a una rutina para guardar el ejercicio de forma permanente.');
         const referencia = seriesBase[0];
         await agregarEjercicioARutina(registro.rutina_id, {
-          nombre: nombreLimpio,
+          nombre: nombreParaGuardar,
           series: seriesBase.length,
           repeticiones: numeroONull(referencia?.reps),
           peso: numeroONull(referencia?.peso),
           repsMin: referencia?.repsMin ?? numeroONull(referencia?.reps),
           repsMax: referencia?.repsMax ?? numeroONull(referencia?.reps),
-          detalles_json: JSON.stringify(seriesBase.map((serie) => ({ carga: serie.carga || null, cargaI: serie.cargaI || null, repsMin: serie.repsMin ?? null, repsMax: serie.repsMax ?? null, origenSesion: 'rutina' })) ),
+          detalles_json: serializarSeries(newEjercicio, indexInsercion + 1),
         }, indexInsercion, registro.id);
       }
 
       if (!registro.id.startsWith('local_')) {
         newEjercicio.id = await crearEjercicioRegistroSesion({
           registroId: registro.id,
-          nombre: nombreLimpio,
+          nombre: nombreParaGuardar,
+          ejercicio_nombre: nombreLimpio,
           series: seriesBase.length,
           repeticiones: numeroONull(seriesBase[0]?.reps),
           peso: numeroONull(seriesBase[0]?.peso),
-          detalles_json: JSON.stringify(seriesBase.map((serie) => ({ carga: serie.carga || null, cargaI: serie.cargaI || null, repsMin: serie.repsMin ?? null, repsMax: serie.repsMax ?? null, origenSesion, ordenSesion: indexInsercion + 1 }))),
+          orden: indexInsercion,
+          detalles_json: serializarSeries(newEjercicio, indexInsercion + 1),
         });
       }
 
@@ -2196,6 +2396,7 @@ export default function EjecutarEntrenamientoModal({
       fijarIndiceActivo(foco, conOrden.length);
       setFocusTeclado(null);
       guardarDraftAuto(conOrden, notasSesion, foco);
+      programarPersistenciaEstructuraDia(conOrden);
       if (modo === 'solo_hoy') {
         mostrarSnackbar(`“${nombreLimpio}” añadido a esta sesión`, () => {
           const rutinaId = registro.rutina_id;
@@ -2371,11 +2572,20 @@ export default function EjecutarEntrenamientoModal({
             maxPeso = pD;
             maxReps = rD;
           }
+          if (ej.esUnilateral && pI > maxPeso) {
+            maxPeso = pI;
+            maxReps = rI;
+          }
         }
       });
-      const histEj = historialMap[ej.nombre];
+      const histEj = historialMap[claveHistorialEjercicio(ej.nombre)] ?? historialMap[ej.nombre];
       const maxPesoHist = histEj
-        ? Math.max(...histEj.series.map((sh) => Number(sh.peso) || 0))
+        ? Math.max(
+            0,
+            ...histEj.series.map((sh) =>
+              Math.max(Number(sh.peso) || 0, Number(sh.pesoI) || 0)
+            )
+          )
         : 0;
       const tieneSobrecarga = maxPeso > 0 && maxPeso > maxPesoHist;
       const cardio = ej.series
@@ -2471,8 +2681,10 @@ export default function EjecutarEntrenamientoModal({
     const esCardio = detectarCardio(ej.nombre, ej.esCardio);
     const primeraSerie = ej.series[0];
     const numSeriesTotal = ej.series.length;
-    const repsPrimera = esCardio ? null : primeraSerie?.repsMin ?? (primeraSerie?.reps ? Number(primeraSerie.reps) : null);
-    const pesoPrimero = !esCardio && primeraSerie?.peso ? Number(primeraSerie.peso) : null;
+    const repsPrimeraRaw = primeraSerie?.reps || (ej.esUnilateral ? primeraSerie?.repsI : '');
+    const pesoPrimeroRaw = primeraSerie?.peso || (ej.esUnilateral ? primeraSerie?.pesoI : '');
+    const repsPrimera = esCardio ? null : primeraSerie?.repsMin ?? (repsPrimeraRaw ? Number(repsPrimeraRaw) : null);
+    const pesoPrimero = !esCardio && pesoPrimeroRaw ? Number(pesoPrimeroRaw) : null;
     const seriesTrabajadas = ej.series.filter((s) => s.estado !== 'no_hecha');
     const todasCompletadas =
       seriesTrabajadas.length > 0 && seriesTrabajadas.every((s) => s.completado);
@@ -2502,7 +2714,7 @@ export default function EjecutarEntrenamientoModal({
             if (esCardio) {
               const tiempo = s.tiempoCardio ? (s.tiempoCardio.includes(':') ? s.tiempoCardio : `${s.tiempoCardio}m`) : '';
               const partes = [
-                s.estado === 'no_hecha' ? '[NH]' : '',
+                s.estado === 'no_hecha' ? '[NH]' : s.tipo === 'calentamiento' ? '[W]' : s.tipo === 'intervalo' ? '[INT]' : '',
                 tiempo,
                 s.velocidad ? `${s.velocidad}km/h` : '',
                 s.distancia ? `${s.distancia}km` : '',
@@ -2520,29 +2732,31 @@ export default function EjecutarEntrenamientoModal({
             }
             const tecnicaTag = s.esRestPause ? '[RP]' : '';
             if (ej.esUnilateral) {
-              const pD = s.peso
-                ? `${s.peso}k`
-                : s.carga?.tipo === 'placas' && (s.carga.placas || 0) > 0
-                ? `${Math.floor(s.carga.placas || 0)}pl`
-                : '';
-              const rD = s.reps ? (s.repsParciales && s.repsParciales > 0 ? `${s.reps}+${s.repsParciales}p` : `${s.reps}r`) : '';
+              const placasDVal = s.carga?.tipo === 'placas' ? Math.floor(s.carga.placas || 0) : 0;
+              const pD = [
+                s.peso ? `${s.peso}k` : '',
+                placasDVal > 0 ? `${placasDVal}pl` : '',
+              ]
+                .filter(Boolean)
+                .join(' ');
+              const rD = s.reps ? (s.repsParciales && s.repsParciales > 0 ? `${s.reps}r+${s.repsParciales}p` : `${s.reps}r`) : '';
               const strD = [pD, rD].filter(Boolean).join(' ');
               const pesoIVal = s.pesoI !== undefined && s.pesoI !== '' ? s.pesoI : s.peso;
+              const placasIExplicita = s.cargaI?.tipo === 'placas' ? Math.floor(s.cargaI.placas || 0) : 0;
               const placasIVal =
-                s.cargaI?.tipo === 'placas'
-                  ? s.cargaI.placas || 0
-                  : s.cargaI
-                  ? 0
-                  : s.carga?.tipo === 'placas'
-                  ? s.carga.placas || 0
+                placasIExplicita > 0
+                  ? placasIExplicita
+                  : !s.pesoI && (!s.cargaI || s.cargaI.tipo === 'placas')
+                  ? placasDVal
                   : 0;
               const repsIVal = s.repsI !== undefined && s.repsI !== '' ? s.repsI : s.reps;
-              const pI = pesoIVal
-                ? `${pesoIVal}k`
-                : placasIVal > 0
-                ? `${Math.floor(placasIVal)}pl`
-                : '';
-              const rI = repsIVal ? (s.repsParciales && s.repsParciales > 0 ? `${repsIVal}+${s.repsParciales}p` : `${repsIVal}r`) : '';
+              const pI = [
+                pesoIVal ? `${pesoIVal}k` : '',
+                placasIVal > 0 ? `${placasIVal}pl` : '',
+              ]
+                .filter(Boolean)
+                .join(' ');
+              const rI = repsIVal ? (s.repsParciales && s.repsParciales > 0 ? `${repsIVal}r+${s.repsParciales}p` : `${repsIVal}r`) : '';
               const strI = [pI, rI].filter(Boolean).join(' ');
               const rir = s.rir ? `RIR ${s.rir}` : '';
               const n = s.nota ? `[${s.nota}]` : '';
@@ -2552,12 +2766,14 @@ export default function EjecutarEntrenamientoModal({
               const resumenBrazo = `D ${strD} | I ${strI}`.trim();
               return `${idx + 1}ª: ${[estadoTag, tecnicaTag, resumenBrazo, objetivoTag, rir, dropsStr, n, c].filter(Boolean).join(' ')}`;
             } else {
-              const p = s.peso
-                ? `${s.peso}k`
-                : s.carga?.tipo === 'placas' && (s.carga.placas || 0) > 0
-                ? `${Math.floor(s.carga.placas || 0)}pl`
-                : '';
-              const r = s.reps ? (s.repsParciales && s.repsParciales > 0 ? `${s.reps}+${s.repsParciales}p` : `${s.reps}r`) : '';
+              const placasVal = s.carga?.tipo === 'placas' ? Math.floor(s.carga.placas || 0) : 0;
+              const p = [
+                s.peso ? `${s.peso}k` : '',
+                placasVal > 0 ? `${placasVal}pl` : '',
+              ]
+                .filter(Boolean)
+                .join(' ');
+              const r = s.reps ? (s.repsParciales && s.repsParciales > 0 ? `${s.reps}r+${s.repsParciales}p` : `${s.reps}r`) : '';
               const rir = s.rir ? `RIR ${s.rir}` : '';
               const n = s.nota ? `[${s.nota}]` : '';
               const estadoTag = s.estado === 'no_hecha' ? '[NH]' : s.estado === 'fallo' ? '[F]' : s.tipo === 'calentamiento' ? '[W]' : '';
@@ -2610,6 +2826,10 @@ export default function EjecutarEntrenamientoModal({
         // lectura), no podemos distinguirla de una fila obsoleta: mejor no
         // borrar nada que arriesgar datos válidos.
         let limpiezaSegura = true;
+        if (syncDiaTimerRef.current) {
+          clearTimeout(syncDiaTimerRef.current);
+          syncDiaTimerRef.current = null;
+        }
         for (let idx = 0; idx < ejerciciosState.length; idx++) {
           const ej = ejerciciosState[idx];
           const payload = construirPayloadEjercicio(ej);
@@ -2618,6 +2838,7 @@ export default function EjecutarEntrenamientoModal({
             series: payload.numSeriesTotal,
             repeticiones: payload.repsPrimera,
             peso: payload.pesoPrimero,
+            orden: idx,
             completado: payload.todasCompletadas,
             ejercicio_nombre: ej.nombre,
             sustituye_a_nombre: ej.sustituye_a_nombre || null,
@@ -2636,6 +2857,7 @@ export default function EjecutarEntrenamientoModal({
               series: datos.series,
               repeticiones: datos.repeticiones,
               peso: datos.peso,
+              orden: idx,
               completado: datos.completado,
               reps_parciales: datos.reps_parciales,
               drops: datos.drops,
@@ -2817,7 +3039,7 @@ export default function EjecutarEntrenamientoModal({
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.lobbyTitleText} numberOfLines={1}>
-                        {registro.rutinas?.nombre || 'Entrenamiento del Día'}
+                        {registro.rutina_nombre || registro.rutinas?.nombre || 'Entrenamiento del Día'}
                       </Text>
                       <Text style={styles.lobbySubtext}>
                         {ejerciciosState.length} Ejercicios planificados • {totalSeriesEnSesion} Series
@@ -3656,100 +3878,110 @@ export default function EjecutarEntrenamientoModal({
                       {ej.nombre}
                     </Text>
                     <Text style={styles.sheetSubtitle}>
-                      5 acciones · {ej.series.length}{' '}
-                      {ej.series.length === 1 ? 'serie registrada' : 'series registradas'}
+                      {detectarCardio(ej.nombre, ej.esCardio) ? '3 acciones' : '5 acciones'} · {ej.series.length}{' '}
+                      {detectarCardio(ej.nombre, ej.esCardio)
+                        ? ej.series.length === 1
+                          ? 'split registrado'
+                          : 'splits registrados'
+                        : ej.series.length === 1
+                        ? 'serie registrada'
+                        : 'series registradas'}
                     </Text>
                   </View>
 
-                  {/* 1. Modificar modalidad: Bilateral / Unilateral D/I */}
-                  <View style={styles.sheetOption}>
-                    <View
-                      style={[
-                        styles.sheetIconBox,
-                        {
-                          backgroundColor: ej.esUnilateral
-                            ? 'rgba(63, 242, 176, 0.14)'
-                            : 'rgba(92, 200, 255, 0.13)',
-                        },
-                      ]}
-                    >
-                      <Ionicons
-                        name={ej.esUnilateral ? 'hand-left-outline' : 'body-outline'}
-                        size={18}
-                        color={ej.esUnilateral ? noir.mint : noir.info}
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.sheetOptionText}>Modalidad</Text>
-                      <Text style={styles.sheetOptionSubtext}>
-                        {ej.esUnilateral ? 'Lado derecho (D) e izquierdo (I)' : 'Ejecución estándar bilateral'}
-                      </Text>
-                    </View>
-                    <View style={styles.sheetModeSegment}>
-                      <Pressable
-                        onPress={() => establecerUnilateralEjercicio(idxMenu, false)}
-                        style={[
-                          styles.sheetModePill,
-                          !ej.esUnilateral && styles.sheetModePillActive,
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: !ej.esUnilateral }}
-                      >
-                        <Text
+                  {!detectarCardio(ej.nombre, ej.esCardio) && (
+                    <>
+                      {/* 1. Modificar modalidad: Bilateral / Unilateral D/I */}
+                      <View style={styles.sheetOption}>
+                        <View
                           style={[
-                            styles.sheetModePillText,
-                            !ej.esUnilateral && styles.sheetModePillTextActive,
+                            styles.sheetIconBox,
+                            {
+                              backgroundColor: ej.esUnilateral
+                                ? 'rgba(63, 242, 176, 0.14)'
+                                : 'rgba(92, 200, 255, 0.13)',
+                            },
                           ]}
                         >
-                          Bilateral
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        onPress={() => establecerUnilateralEjercicio(idxMenu, true)}
-                        style={[
-                          styles.sheetModePill,
-                          ej.esUnilateral && styles.sheetModePillActive,
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: ej.esUnilateral }}
-                      >
-                        <Text
-                          style={[
-                            styles.sheetModePillText,
-                            ej.esUnilateral && styles.sheetModePillTextActive,
-                          ]}
-                        >
-                          Unilateral
-                        </Text>
-                      </Pressable>
-                    </View>
-                  </View>
+                          <Ionicons
+                            name={ej.esUnilateral ? 'hand-left-outline' : 'body-outline'}
+                            size={18}
+                            color={ej.esUnilateral ? noir.mint : noir.info}
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.sheetOptionText}>Modalidad</Text>
+                          <Text style={styles.sheetOptionSubtext}>
+                            {ej.esUnilateral ? 'Lado derecho (D) e izquierdo (I)' : 'Ejecución estándar bilateral'}
+                          </Text>
+                        </View>
+                        <View style={styles.sheetModeSegment}>
+                          <Pressable
+                            onPress={() => establecerUnilateralEjercicio(idxMenu, false)}
+                            style={[
+                              styles.sheetModePill,
+                              !ej.esUnilateral && styles.sheetModePillActive,
+                            ]}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: !ej.esUnilateral }}
+                          >
+                            <Text
+                              style={[
+                                styles.sheetModePillText,
+                                !ej.esUnilateral && styles.sheetModePillTextActive,
+                              ]}
+                            >
+                              Bilateral
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={() => establecerUnilateralEjercicio(idxMenu, true)}
+                            style={[
+                              styles.sheetModePill,
+                              ej.esUnilateral && styles.sheetModePillActive,
+                            ]}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: ej.esUnilateral }}
+                          >
+                            <Text
+                              style={[
+                                styles.sheetModePillText,
+                                ej.esUnilateral && styles.sheetModePillTextActive,
+                              ]}
+                            >
+                              Unilateral
+                            </Text>
+                          </Pressable>
+                        </View>
+                      </View>
 
-                  {/* 2. Seleccionar peso por placa */}
-                  <Pressable
-                    onPress={() => {
-                      setEjercicioMenu(null);
-                      setTimeout(() => {
-                        setConfiguracionCargaModal({ ejIdx: idxMenu, tipo: 'placas' });
-                      }, 150);
-                    }}
-                    style={styles.sheetOption}
-                  >
-                    <View style={[styles.sheetIconBox, { backgroundColor: 'rgba(179, 148, 255, 0.14)' }]}>
-                      <Ionicons name="albums-outline" size={18} color="#B394FF" />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.sheetOptionText}>Peso por placa</Text>
-                      <Text style={styles.sheetOptionSubtext}>
-                        Define la equivalencia en kg de cada placa
-                      </Text>
-                    </View>
-                    <View style={styles.sheetPlateBadge}>
-                      <Text style={styles.sheetPlateBadgeText}>
-                        {prefMenu.kgPorPlaca ? `${prefMenu.kgPorPlaca} kg` : 'Configurar'}
-                      </Text>
-                    </View>
-                  </Pressable>
+                      {/* 2. Seleccionar peso por placa */}
+                      <Pressable
+                        onPress={() => {
+                          setEjercicioMenu(null);
+                          setTimeout(() => {
+                            setConfiguracionCargaModal({ ejIdx: idxMenu, tipo: 'placas' });
+                          }, 150);
+                        }}
+                        style={styles.sheetOption}
+                      >
+                        <View style={[styles.sheetIconBox, { backgroundColor: 'rgba(179, 148, 255, 0.14)' }]}>
+                          <Ionicons name="albums-outline" size={18} color="#B394FF" />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.sheetOptionText}>Peso por placa</Text>
+                          <Text style={styles.sheetOptionSubtext}>
+                            Define la equivalencia en kg de cada placa
+                          </Text>
+                        </View>
+                        <View style={styles.sheetPlateBadge}>
+                          <Text style={styles.sheetPlateBadgeText}>
+                            {prefMenu.kgPorPlaca ? `${prefMenu.kgPorPlaca} kg` : 'Configurar'}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    </>
+                  )}
 
                   {/* Previa / Historial */}
                   <Pressable

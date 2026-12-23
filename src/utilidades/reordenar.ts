@@ -61,7 +61,12 @@ function obtenerOrdenDesdeDetallesJson(detallesJson?: string | null): number | n
  * - Las filas sin orden quedan al final preservando su orden relativo.
  */
 export function ordenarPorOrdenSesion<
-  T extends { orden?: number | null; detalles_json?: string | null },
+  T extends {
+    id?: string;
+    creado_en?: string | null;
+    orden?: number | null;
+    detalles_json?: string | null;
+  },
 >(lista: readonly T[]): T[] {
   const conIndice = lista.map((item, idx) => {
     const ordenExplicito =
@@ -72,13 +77,27 @@ export function ordenarPorOrdenSesion<
   });
 
   const hayOrden = conIndice.some((entry) => entry.ordenExplicito !== null);
-  if (!hayOrden) return [...lista];
+  if (!hayOrden) {
+    const tieneFechasCreacion = lista.some((item) => Boolean(item.creado_en));
+    if (!tieneFechasCreacion) return [...lista];
+    return [...conIndice]
+      .sort((a, b) => {
+        const ca = a.item.creado_en || '';
+        const cb = b.item.creado_en || '';
+        if (ca && cb && ca !== cb) return ca.localeCompare(cb);
+        return a.idx - b.idx;
+      })
+      .map((entry) => entry.item);
+  }
 
   return conIndice
     .sort((a, b) => {
       const aOrd = a.ordenExplicito ?? Number.MAX_SAFE_INTEGER;
       const bOrd = b.ordenExplicito ?? Number.MAX_SAFE_INTEGER;
       if (aOrd !== bOrd) return aOrd - bOrd;
+      const ca = a.item.creado_en || '';
+      const cb = b.item.creado_en || '';
+      if (ca && cb && ca !== cb) return ca.localeCompare(cb);
       return a.idx - b.idx;
     })
     .map((entry) => entry.item);

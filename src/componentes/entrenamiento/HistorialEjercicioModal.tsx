@@ -245,6 +245,52 @@ function valorProgresoComparable(sesion: SesionEvaluada, unidad: UnidadSesion): 
 }
 
 function mejorMarcaTexto(sesion: SesionEvaluada): string {
+  if (sesion.esUnilateral) {
+    let mejorD = 0;
+    let repsD = 0;
+    let mejorI = 0;
+    let repsI = 0;
+    for (const s of sesion.series) {
+      if (s.estado === 'no_hecha') continue;
+      if (sesion.unidadEfectiva === 'placas') {
+        if (s.placasD > mejorD || (s.placasD === mejorD && s.repsD > repsD)) {
+          mejorD = s.placasD;
+          repsD = s.repsD;
+        }
+        if (s.placasI > mejorI || (s.placasI === mejorI && s.repsI > repsI)) {
+          mejorI = s.placasI;
+          repsI = s.repsI;
+        }
+      } else if (sesion.unidadEfectiva === 'kg') {
+        const pD = s.pesoD > 0 ? s.pesoD : sesion.pesoEfectivo > 0 && s.placasD > 0 && sesion.placasEfectivas > 0
+          ? (sesion.pesoEfectivo / sesion.placasEfectivas) * s.placasD
+          : 0;
+        const pI = s.pesoI > 0 ? s.pesoI : sesion.pesoEfectivo > 0 && s.placasI > 0 && sesion.placasEfectivas > 0
+          ? (sesion.pesoEfectivo / sesion.placasEfectivas) * s.placasI
+          : 0;
+        if (pD > mejorD || (pD === mejorD && s.repsD > repsD)) {
+          mejorD = pD;
+          repsD = s.repsD;
+        }
+        if (pI > mejorI || (pI === mejorI && s.repsI > repsI)) {
+          mejorI = pI;
+          repsI = s.repsI;
+        }
+      }
+    }
+    if (sesion.unidadEfectiva === 'placas' && (mejorD > 0 || mejorI > 0)) {
+      const txtD = formatearSeriePlacas(mejorD, repsD);
+      const txtI = formatearSeriePlacas(mejorI, repsI);
+      if (mejorD > 0 && mejorI > 0 && txtD !== txtI) return `D ${txtD} · I ${txtI}`;
+      return `${mejorD > 0 ? txtD : txtI} (D/I)`;
+    }
+    if (sesion.unidadEfectiva === 'kg' && (mejorD > 0 || mejorI > 0)) {
+      const txtD = formatearSerie(mejorD, repsD);
+      const txtI = formatearSerie(mejorI, repsI);
+      if (mejorD > 0 && mejorI > 0 && txtD !== txtI) return `D ${txtD} · I ${txtI}`;
+      return `${mejorD > 0 ? txtD : txtI} (D/I)`;
+    }
+  }
   if (sesion.unidadEfectiva === 'placas') {
     return formatearSeriePlacas(sesion.placasEfectivas, sesion.repsPlacasEfectivo);
   }
@@ -806,26 +852,6 @@ function TarjetaSesion({
 }) {
   const rutinaNombre = sesion.rutinaNombre?.trim() || 'Sesión libre';
 
-  const totalPlacasSeries = sesion.series.reduce(
-    (acc, serie) => acc + (serie.estado === 'no_hecha' ? 0 : serie.placasD),
-    0
-  );
-  const totalPrincipal =
-    sesion.unidadEfectiva === 'kg' && sesion.volumenKgEfectivo > 0
-      ? `${formatearCompacto(sesion.volumenKgEfectivo)} kg`
-      : sesion.totalReps > 0
-      ? `${sesion.totalReps} reps`
-      : sesion.unidadEfectiva === 'placas' && totalPlacasSeries > 0
-      ? `${totalPlacasSeries} pl`
-      : '—';
-
-  const totalSub =
-    sesion.unidadEfectiva === 'kg' && sesion.volumenKgEfectivo > 0 && sesion.totalReps > 0
-      ? `${sesion.totalReps} reps`
-      : sesion.unidadEfectiva === 'placas' && sesion.volumenPlacasEfectivo > 0
-      ? `${formatearCompacto(sesion.volumenPlacasEfectivo)} pl·reps`
-      : '';
-
   const progresoColor =
     delta?.tono === 'pos'
       ? noir.mint
@@ -860,6 +886,20 @@ function TarjetaSesion({
             </Text>
           </View>
 
+          {!sesion.esCardio && sesion.esUnilateral && (
+            <View
+              style={[
+                styles.badgePill,
+                {
+                  backgroundColor: 'rgba(92, 200, 255, 0.1)',
+                  borderColor: 'rgba(92, 200, 255, 0.28)',
+                },
+              ]}
+            >
+              <Text style={[styles.badgeText, { color: noir.info }]}>D/I</Text>
+            </View>
+          )}
+
           {esUltima && (
             <View style={[styles.badgePill, styles.badgeLatest]}>
               <Text style={[styles.badgeText, { color: noir.mint }]}>
@@ -879,26 +919,23 @@ function TarjetaSesion({
         </View>
       </View>
 
-      {/* KPIs inline limpios: Mejor serie · Total · Progreso */}
+      {/* KPIs inline limpios: Mejor serie · Progreso (sin volumen total de entrenamiento) */}
       <View style={styles.sessionKpisStrip}>
-        <View style={styles.sessionKpiCol}>
+        <View style={[styles.sessionKpiCol, !sesion.esCardio && { flex: 1 }]}>
           <Text style={styles.sessionKpiLabel}>{sesion.esCardio ? 'Tiempo' : 'Mejor serie'}</Text>
           <Text style={styles.sessionKpiValue} numberOfLines={1}>
             {sesion.esCardio ? formatearTiempoCardioCompacto(sesion.tiempoTotalMin) : mejorMarcaTexto(sesion)}
           </Text>
         </View>
 
-        <View style={styles.sessionKpiCol}>
-          <Text style={styles.sessionKpiLabel}>{sesion.esCardio ? 'Intensidad media' : 'Total'}</Text>
-          <Text style={styles.sessionKpiValue} numberOfLines={1}>
-            {sesion.esCardio ? (sesion.intensidadMedia > 0 ? `RPE ${formatearNumeroCardio(sesion.intensidadMedia)}/10` : '—') : totalPrincipal}
-          </Text>
-          {!sesion.esCardio && Boolean(totalSub) && (
-            <Text style={styles.sessionKpiSub} numberOfLines={1}>
-              {totalSub}
+        {sesion.esCardio && (
+          <View style={styles.sessionKpiCol}>
+            <Text style={styles.sessionKpiLabel}>Intensidad media</Text>
+            <Text style={styles.sessionKpiValue} numberOfLines={1}>
+              {sesion.intensidadMedia > 0 ? `RPE ${formatearNumeroCardio(sesion.intensidadMedia)}/10` : '—'}
             </Text>
-          )}
-        </View>
+          </View>
+        )}
 
         {delta && (
           <View style={styles.sessionKpiColWide}>
@@ -1365,7 +1402,6 @@ export default function HistorialEjercicioModal({
         { id: 'e1rmPlacas' as const, etiqueta: '1RM', titulo: '1RM estimado (placas)', unidad: 'pl' },
         { id: 'placas' as const, etiqueta: 'Placas', titulo: 'Placas máximas', unidad: 'pl' },
         { id: 'reps' as const, etiqueta: 'Reps', titulo: 'Repeticiones máximas', unidad: 'reps' },
-        { id: 'volumenPlacas' as const, etiqueta: 'Vol.', titulo: 'Volumen (pl × reps)', unidad: 'pl·r' },
       ];
     }
     if (unidadActiva === 'kg') {
@@ -1373,12 +1409,10 @@ export default function HistorialEjercicioModal({
         { id: 'e1rm' as const, etiqueta: '1RM', titulo: '1RM estimado', unidad: 'kg' },
         { id: 'peso' as const, etiqueta: 'Peso', titulo: 'Peso máximo', unidad: 'kg' },
         { id: 'reps' as const, etiqueta: 'Reps', titulo: 'Repeticiones máximas', unidad: 'reps' },
-        { id: 'volumen' as const, etiqueta: 'Vol.', titulo: 'Volumen total', unidad: 'kg' },
       ];
     }
     return [
       { id: 'reps' as const, etiqueta: 'Reps', titulo: 'Repeticiones máximas', unidad: 'reps' },
-      { id: 'totalReps' as const, etiqueta: 'Total', titulo: 'Repeticiones totales', unidad: 'reps' },
     ];
   }, [unidadActiva]);
 
@@ -1875,25 +1909,9 @@ export default function HistorialEjercicioModal({
                         <Text style={styles.chartFooterText}>
                           {resumen.sesionesUnidad.length}{' '}
                           {resumen.sesionesUnidad.length === 1
-                            ? 'sesión'
-                            : 'sesiones'}
+                            ? 'sesión comparada'
+                            : 'sesiones comparadas'}
                         </Text>
-                        {unidadActiva === 'kg' && resumen.volumenMedioKg > 0 && (
-                          <Text style={styles.chartFooterText}>
-                            Media {formatearCompacto(resumen.volumenMedioKg)} kg / sesión
-                          </Text>
-                        )}
-                        {unidadActiva === 'placas' &&
-                          resumen.volumenMedioPlacas > 0 && (
-                            <Text style={styles.chartFooterText}>
-                              Media {formatearCompacto(resumen.volumenMedioPlacas)} pl·r / sesión
-                            </Text>
-                          )}
-                        {unidadActiva === 'reps' && resumen.totalRepsMedio > 0 && (
-                          <Text style={styles.chartFooterText}>
-                            Media {formatearCompacto(resumen.totalRepsMedio)} reps / sesión
-                          </Text>
-                        )}
                       </View>
                     </View>
                   )}

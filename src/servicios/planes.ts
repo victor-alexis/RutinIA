@@ -529,22 +529,37 @@ export async function aplicarPlanASemana(
       continue;
     }
 
-    // Insertar ejercicios de la rutina en el registro
-    const ejercicios = rutinaParaDia.ejercicios_rutina || [];
+    // Insertar ejercicios de la rutina en el registro conservando orden y configuración
+    const ejercicios = [...(rutinaParaDia.ejercicios_rutina || [])].sort(
+      (a, b) => (a.orden ?? 0) - (b.orden ?? 0)
+    );
     if (ejercicios.length > 0 && nuevoReg) {
-      const filas = ejercicios.map((e) => {
-        const f: any = {
+      const filas = ejercicios.map((e, idx) => {
+        const ordenIdx = typeof e.orden === 'number' && Number.isFinite(e.orden) ? e.orden : idx;
+        const f: Record<string, any> = {
           registro_id: nuevoReg.id,
           nombre: e.nombre,
           series: e.series,
           repeticiones: e.repeticiones,
           peso: e.peso,
+          orden: ordenIdx,
+          detalles_json:
+            (e as any).detalles_json ||
+            JSON.stringify([{ ordenSesion: idx + 1, origenSesion: 'rutina' }]),
           completado: false,
         };
         if (usuarioId) f.usuario_id = usuarioId;
         return f;
       });
-      await supabase.from('ejercicios_registro').insert(filas);
+      let { error: errInsert } = await supabase.from('ejercicios_registro').insert(filas);
+      if (errInsert && /orden/i.test(errInsert.message || '')) {
+        const sinOrden = filas.map(({ orden: _o, ...resto }) => resto);
+        ({ error: errInsert } = await supabase.from('ejercicios_registro').insert(sinOrden));
+      }
+      if (errInsert && /detalles_json/i.test(errInsert.message || '')) {
+        const sinOpcionales = filas.map(({ orden: _o, detalles_json: _d, ...resto }) => resto);
+        await supabase.from('ejercicios_registro').insert(sinOpcionales);
+      }
     }
 
     aplicadas++;
