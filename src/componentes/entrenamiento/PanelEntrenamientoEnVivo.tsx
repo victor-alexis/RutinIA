@@ -12,7 +12,6 @@ import {
   type SesionActivaInfo,
 } from '../../utilidades/sesionActiva';
 import { formatearTiempo } from '../../utilidades/temporizador';
-import { admiteAvisoEntrenamiento, enviarAvisoEntrenamiento } from '../../utilidades/avisoEntrenamiento';
 
 /** Resumen local de la sesión. El editor sigue siendo el único lugar para registrar series. */
 export default function PanelEntrenamientoEnVivo() {
@@ -22,8 +21,6 @@ export default function PanelEntrenamientoEnVivo() {
   const [expandido, setExpandido] = useState(false);
   const [ahora, setAhora] = useState(Date.now);
   const [visible, setVisible] = useState(true);
-  const [mensaje, setMensaje] = useState('');
-  const [enviando, setEnviando] = useState(false);
   const revision = useRef(0);
 
   useEffect(() => {
@@ -36,7 +33,6 @@ export default function PanelEntrenamientoEnVivo() {
       if (!info) {
         setBorrador(null);
         setExpandido(false);
-        setMensaje('');
         return;
       }
       obtenerBorradorSesion(info.registroId).then((datos) => {
@@ -83,23 +79,6 @@ export default function PanelEntrenamientoEnVivo() {
     : null;
   const progreso = sesion.totalSeries ? Math.min(100, (sesion.seriesCompletadas / sesion.totalSeries) * 100) : 0;
   const abrir = () => router.navigate({ pathname: '/(tabs)', params: { reanudarSesion: sesion.registroId } });
-  const avisar = async () => {
-    setEnviando(true);
-    setMensaje('');
-    const resultado = await enviarAvisoEntrenamiento({
-      registroId: sesion.registroId,
-      nombre: sesion.nombreRutina,
-      tiempo,
-      completadas: sesion.seriesCompletadas,
-      total: sesion.totalSeries,
-      pausado: sesion.pausado,
-    });
-    setEnviando(false);
-    setMensaje(resultado === 'enviado' ? 'Aviso enviado. Refleja el momento del envío.'
-      : resultado === 'denegado' ? 'Permite las notificaciones en los ajustes del sitio o de la app.'
-      : resultado === 'no_disponible' ? 'Este navegador no admite avisos.'
-      : 'No se pudo enviar. En iPhone, instala RutinIA en la pantalla de inicio y revisa los permisos.');
-  };
 
   return (
     <View pointerEvents="box-none" style={[styles.contenedor, { bottom: tabBarHeight + 8, left: gutter, right: gutter }]}>
@@ -126,14 +105,7 @@ export default function PanelEntrenamientoEnVivo() {
               <Pressable accessibilityRole="button" onPress={abrir} style={styles.primario}>
                 <Text style={styles.textoPrimario}>Abrir entrenamiento</Text>
               </Pressable>
-              {admiteAvisoEntrenamiento() && (
-                <Pressable accessibilityRole="button" disabled={enviando} onPress={avisar} style={styles.secundario}>
-                  <Ionicons name="notifications-outline" size={17} color={noir.info} />
-                  <Text style={styles.textoSecundario}>{enviando ? 'Enviando…' : 'Aviso de bloqueo'}</Text>
-                </Pressable>
-              )}
             </View>
-            {mensaje !== '' && <Text accessibilityLiveRegion="polite" style={styles.detalle}>{mensaje}</Text>}
           </View>
         )}
       </View>
@@ -164,6 +136,4 @@ const styles = StyleSheet.create({
   acciones: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   primario: { minHeight: 44, paddingHorizontal: 13, borderRadius: 15, backgroundColor: noir.info, justifyContent: 'center' },
   textoPrimario: { color: '#0B1820', fontFamily: fuentes.bold, fontSize: 13 },
-  secundario: { minHeight: 44, paddingHorizontal: 10, borderRadius: 15, borderWidth: 1, borderColor: '#345265', flexDirection: 'row', alignItems: 'center', gap: 5 },
-  textoSecundario: { color: noir.info, fontFamily: fuentes.semiBold, fontSize: 13 },
 });

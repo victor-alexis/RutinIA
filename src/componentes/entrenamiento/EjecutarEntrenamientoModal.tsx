@@ -45,7 +45,6 @@ import {
   reemplazarEjercicioEnRutina,
 } from '../../servicios/rutinas';
 import { emitirCambioDatos } from '../../utilidades/sincronizacion';
-import { admiteAvisoEntrenamiento, enviarAvisoEntrenamiento } from '../../utilidades/avisoEntrenamiento';
 import { seguro, mostrarMensaje } from '../../utilidades/errores';
 import { parsearEjercicioInfo } from '../../utilidades/ejercicios';
 import { ordenarPorOrdenSesion, reordenarEjercicios } from '../../utilidades/reordenar';
@@ -3150,30 +3149,6 @@ export default function EjecutarEntrenamientoModal({
                       )}
                     </Pressable>
                     <View style={styles.focusHeaderActions}>
-                      {admiteAvisoEntrenamiento() && (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="Enviar instantánea al bloqueo"
-                          onPress={async () => {
-                            const resultado = await enviarAvisoEntrenamiento({
-                              registroId: registro.id,
-                              nombre: registro.rutina_nombre || registro.rutinas?.nombre || 'Entrenamiento',
-                              tiempo: formatearTiempo(segundosTranscurridos),
-                              completadas: totalSeriesCompletadas,
-                              total: totalSeriesEnSesion,
-                              pausado: Boolean(estadoTimer?.pausado),
-                            });
-                            mostrarMensaje('Aviso de entrenamiento', resultado === 'enviado'
-                              ? 'Se envió una instantánea del progreso actual.'
-                              : resultado === 'denegado' ? 'Revisa los permisos de notificaciones de RutinIA.'
-                              : 'No se pudo enviar. En iPhone, instala RutinIA en la pantalla de inicio y revisa los permisos.');
-                          }}
-                          style={styles.focusTimerIconBtn}
-                          hitSlop={6}
-                        >
-                          <Ionicons name="notifications-outline" size={15} color={noir.platinum} />
-                        </Pressable>
-                      )}
                       <Pressable
                         onPress={togglePausaTimer}
                         style={[
