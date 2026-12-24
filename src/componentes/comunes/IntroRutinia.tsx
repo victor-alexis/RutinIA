@@ -23,16 +23,18 @@ import { REACTICX_METAL_COLORS } from './RutiniaLogo';
 /** Tiempo mínimo que la intro permanece visible para dejar cargar fuentes,
  *  sesión, CanvasKit y datos iniciales. */
 const DURACION_MINIMA_MS = 2200;
-const DURACION_SALIDA_MS = 560;
+const DURACION_SALIDA_MS = 620;
 const EMBLEMA = 164;
 const RADIO_EMBLEMA = EMBLEMA / 2;
 const GROSOR_ANILLO = Math.max(1, EMBLEMA * 0.08);
 const TAMANO_CORAZON = EMBLEMA * 0.34;
 const HALO = 360;
 
+const CURVA_SUAVE = Easing.bezier(0.22, 1, 0.36, 1);
+
 const FUENTE_TITULO = Platform.select({
-  web: "'Outfit', system-ui, -apple-system, 'Segoe UI', sans-serif",
-  default: 'Outfit_700Bold',
+  web: "'Cinzel Decorative', Georgia, 'Times New Roman', serif",
+  default: 'CinzelDecorative_700Bold',
 });
 const FUENTE_ETIQUETA = Platform.select({
   web: "'Outfit', system-ui, -apple-system, 'Segoe UI', sans-serif",
@@ -98,22 +100,22 @@ export const IntroRutinia = memo(function IntroRutinia({
     }
 
     entrada.value = withTiming(1, {
-      duration: 900,
-      easing: Easing.out(Easing.cubic),
+      duration: 1100,
+      easing: CURVA_SUAVE,
     });
     corazonEntrada.value = withDelay(
-      320,
-      withSpring(1, { damping: 12, stiffness: 150, mass: 0.85 })
+      340,
+      withSpring(1, { damping: 13, stiffness: 160, mass: 0.9 })
     );
     latido.value = withDelay(
-      1300,
+      1350,
       withRepeat(
         withSequence(
-          withTiming(1.12, { duration: 170, easing: Easing.out(Easing.quad) }),
-          withTiming(1, { duration: 240, easing: Easing.inOut(Easing.quad) }),
-          withTiming(1.07, { duration: 150, easing: Easing.out(Easing.quad) }),
-          withTiming(1, { duration: 540, easing: Easing.inOut(Easing.quad) }),
-          withTiming(1, { duration: 900 })
+          withTiming(1.1, { duration: 160, easing: Easing.out(Easing.quad) }),
+          withTiming(1, { duration: 130, easing: Easing.inOut(Easing.quad) }),
+          withTiming(1.06, { duration: 120, easing: Easing.out(Easing.quad) }),
+          withTiming(1, { duration: 480, easing: Easing.inOut(Easing.quad) }),
+          withTiming(1, { duration: 1010 })
         ),
         -1,
         false
@@ -121,19 +123,19 @@ export const IntroRutinia = memo(function IntroRutinia({
     );
     pulsoHalo.value = withRepeat(
       withSequence(
-        withTiming(0.9, { duration: 1700, easing: Easing.inOut(Easing.sin) }),
-        withTiming(0.55, { duration: 1700, easing: Easing.inOut(Easing.sin) })
+        withTiming(0.88, { duration: 2400, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0.52, { duration: 2400, easing: Easing.inOut(Easing.sin) })
       ),
       -1,
       false
     );
     texto.value = withDelay(
-      600,
-      withTiming(1, { duration: 720, easing: Easing.out(Easing.cubic) })
+      640,
+      withTiming(1, { duration: 900, easing: CURVA_SUAVE })
     );
     linea.value = withDelay(
-      820,
-      withTiming(1, { duration: 800, easing: Easing.out(Easing.cubic) })
+      860,
+      withTiming(1, { duration: 900, easing: CURVA_SUAVE })
     );
 
     return () => {
@@ -172,7 +174,7 @@ export const IntroRutinia = memo(function IntroRutinia({
 
   const estiloEmblema = useAnimatedStyle(() => ({
     opacity: entrada.value,
-    transform: [{ scale: interpolate(entrada.value, [0, 1], [0.72, 1]) }],
+    transform: [{ scale: interpolate(entrada.value, [0, 1], [0.86, 1]) }],
   }));
 
   const estiloHalo = useAnimatedStyle(() => ({
@@ -186,7 +188,7 @@ export const IntroRutinia = memo(function IntroRutinia({
 
   const estiloTexto = useAnimatedStyle(() => ({
     opacity: texto.value,
-    transform: [{ translateY: interpolate(texto.value, [0, 1], [14, 0]) }],
+    transform: [{ translateY: interpolate(texto.value, [0, 1], [10, 0]) }],
   }));
 
   const estiloLinea = useAnimatedStyle(() => ({
@@ -379,11 +381,14 @@ const styles = StyleSheet.create({
   titulo: {
     fontFamily: FUENTE_TITULO,
     fontWeight: '700',
-    fontSize: 24,
-    lineHeight: 30,
-    letterSpacing: 9,
-    paddingLeft: 9,
+    fontSize: 25,
+    lineHeight: 32,
+    letterSpacing: 4.5,
+    paddingLeft: 4.5,
     color: '#F7F3EE',
+    textShadowColor: 'rgba(255, 196, 150, 0.16)',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 14,
   },
   lineaContenedor: {
     width: 54,

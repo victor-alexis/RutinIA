@@ -54,6 +54,13 @@ export const fuentesEditorial = {
   display: 'BodoniModa_700Bold',
 };
 
+/** Tipografía ornamental de marca (Google Fonts: Cinzel Decorative). */
+export const fuentesDecorativas = {
+  regular: 'CinzelDecorative_400Regular',
+  bold: 'CinzelDecorative_700Bold',
+  black: 'CinzelDecorative_900Black',
+};
+
 export const COLORES_PLANES = [
   tema.fondo.auroraCarmesi, // Carmesí Rutinia
   '#F59E0B', // Ámbar / Dorado

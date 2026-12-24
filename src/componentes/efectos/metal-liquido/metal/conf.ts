@@ -146,7 +146,6 @@ half4 main(float2 fragCoord) {
   float bleed = u_light.z;
 
   float2 center = u_resolution * 0.5;
-
   float2 point = fragCoord - center;
 
   /* The canvas is inflated by bleed on every side so the glow has room to
@@ -165,64 +164,77 @@ half4 main(float2 fragCoord) {
   /* Position along the perimeter. Normalising by halfSize before taking the
    * angle spreads the sweep evenly on non square views. */
   float2 normalized = point / halfSize;
-
   float along = atan(normalized.y, normalized.x) / SHADER_TAU + 0.5;
 
   float distortion = u_surface.x;
   float noiseScale = max(u_surface.y, 0.001);
+  float bevel = clamp(u_surface.z, 0.0, 1.0);
+  float contrast = max(u_surface.w, 0.001);
 
-  /* Two noise fields: one that travels along the rim, one locked to the
+  /* Very subtle breathing keeps the metal alive without changing the base
+   * speed or making the movement feel mechanical. */
+  float breath = 1.0 + 0.045 * sin(u_time * 0.7 + 1.1);
+
+  /* Two noise fields: one that travels along the rim and one locked to the
    * view so the reflection looks anchored to a surface as it drifts. */
   float rimNoise = simplexNoise(
-    float2(along * 3.0 * noiseScale, u_time * 0.35)
+    float2(along * 3.2 * noiseScale, u_time * 0.32)
   );
-
   float bodyNoise = simplexNoise(
-    normalized * 2.0 * noiseScale + u_time * 0.2
+    normalized * 2.15 * noiseScale + float2(u_time * 0.18, u_time * 0.12)
   );
 
   float sweep = (along + u_pattern.w / SHADER_TAU) * u_pattern.y;
-
-  sweep += u_time * 0.5;
-
-  sweep += (rimNoise * 0.35 + bodyNoise * 0.65) * distortion;
+  sweep += u_time * 0.5 * breath;
+  sweep += (rimNoise * 0.34 + bodyNoise * 0.66) * distortion;
 
   /* Refraction across the wall: the outer face lags the inner one, which is
    * what gives the rim its rolled, chromed cross section. */
-  sweep += (across - 0.5) * 0.6;
+  sweep += (across - 0.5) * 0.62;
+
+  /* A faint secondary warp breaks the banding into finer, more natural
+   * reflections without adding high-frequency noise. */
+  sweep += sin(along * SHADER_TAU * 2.0 - u_time * 0.3) * 0.022 * distortion;
 
   /* Triangle wave so the palette reflects back on itself, the way a real
    * highlight sweeps up and back down a curved surface. */
   float ramp = abs(fract(sweep) * 2.0 - 1.0);
 
   float4 sampled = palette(ramp);
-
   float3 color = sampled.rgb;
 
-  /* A second, tighter pass of the same sweep. Fine grain bands like this are
-   * what separate brushed metal from a plain gradient. */
-  float micro = abs(fract(sweep * 3.0 + bodyNoise * 0.4) * 2.0 - 1.0);
-
-  color *= 0.88 + 0.24 * micro;
+  /* Fine brushed bands, kept soft so highlights read as polished metal
+   * rather than digital grain. */
+  float micro = abs(fract(sweep * 3.0 + bodyNoise * 0.35) * 2.0 - 1.0);
+  color *= 0.89 + 0.22 * smoothstep(0.0, 1.0, micro);
 
   /* Cross section shading. The centre of the wall catches the light and both
    * walls fall into shadow, so the border reads as a rolled wire rather than
    * a flat line. Kept at or below 1 so bright stops never clip to white. */
   float curve = 1.0 - abs(across * 2.0 - 1.0);
+  float safeCurve = max(curve, 0.0);
+  float profile = 0.28 + 0.72 * pow(safeCurve, 0.48);
+  color *= mix(1.0, profile, bevel);
 
-  color *= mix(1.0, 0.3 + 0.7 * pow(curve, 0.45), u_surface.z);
+  /* Polished crest: a hairline of light along the top of the bevel. */
+  float crest = smoothstep(0.78, 0.98, curve);
+  color += sampled.rgb * crest * bevel * 0.11;
 
-  /* A single hot specular that orbits the rim. */
-  float sheenPhase = fract(along - u_time * 0.12);
+  /* Contact shading at both walls separates the metal from its backdrop and
+   * gives the rim a jewellery-like edge definition. */
+  float edgeInk = smoothstep(0.0, 0.16, curve);
+  color *= mix(0.78, 1.0, edgeInk);
 
+  /* A single specular that orbits the rim, split into a broad glow and a
+   * tight hot spot for a more expensive, liquid-chrome feel. */
+  float sheenPhase = fract(along - u_time * 0.115 + 0.02 * sin(u_time * 0.45));
   float sheenDistance = min(sheenPhase, 1.0 - sheenPhase);
+  float sheenBroad = exp(-sheenDistance * sheenDistance * 58.0) * 0.2;
+  float sheenTight = exp(-sheenDistance * sheenDistance * 520.0);
+  float sheenMask = mix(0.35, 1.0, pow(safeCurve, 0.55));
+  color += u_light.x * (sheenTight + sheenBroad) * sheenMask * 0.92;
 
-  color += exp(-sheenDistance * sheenDistance * 400.0) *
-    u_light.x *
-    (0.55 + 0.45 * curve);
-
-  color = pow(max(color, float3(0.0)), float3(max(u_surface.w, 0.001)));
-
+  color = pow(max(color, float3(0.0)), float3(contrast));
   color = clamp(color, 0.0, 1.0);
 
   float band = 1.0 - smoothstep(
@@ -231,23 +243,39 @@ half4 main(float2 fragCoord) {
     abs(distance)
   );
 
-  float glowStrength = u_light.y;
+  float glowStrength = u_light.y * (0.94 + 0.06 * sin(u_time * 0.75 + 0.4));
 
   /* Quadratic falloff over a fixed radius. An exponential tail spreads a
    * faint, noise modulated haze across the whole canvas instead. */
-  float glowRadius = max(thickness * 3.0, 6.0);
-
+  float glowRadius = max(thickness * 3.1, 6.0);
   float glowFalloff = clamp(
     1.0 - max(distance - thickness * 0.5, 0.0) / glowRadius,
     0.0,
     1.0
   );
-
-  float glow = glowStrength *
-    glowFalloff * glowFalloff *
+  float outerGlow = glowStrength *
+    pow(glowFalloff, 2.15) *
     step(0.0, distance);
 
-  float alpha = clamp(band + glow, 0.0, 1.0) * u_shape.w * sampled.a;
+  /* Minimal inner halo so the ring feels seated on its black disc instead
+   * of pasted on top. */
+  float innerFalloff = clamp(
+    1.0 + min(distance + thickness * 0.5, 0.0) / max(thickness * 0.85, 4.0),
+    0.0,
+    1.0
+  );
+  float innerGlow = glowStrength * 0.1 *
+    innerFalloff * innerFalloff *
+    step(distance, 0.0);
+
+  float halo = outerGlow + innerGlow;
+  float alpha = clamp(band + halo, 0.0, 1.0) * u_shape.w * sampled.a;
+
+  /* Fine dither removes banding in the soft glow and dark gradients. */
+  float dither = fract(
+    sin(dot(fragCoord, float2(12.9898, 78.233))) * 43758.5453
+  ) - 0.5;
+  color = clamp(color + dither * 0.012, 0.0, 1.0);
 
   color *= alpha;
 

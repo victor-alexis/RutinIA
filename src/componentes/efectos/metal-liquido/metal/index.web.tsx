@@ -40,8 +40,8 @@ import type { IMetal, MetalStop } from "./types";
  * The component compiles its SkSL shader lazily during render. CanvasKit is
  * asynchronous on web, so the exact Skia module is imported only after
  * `LoadSkiaWeb` has finished and the Skia singleton has been refreshed. While
- * it loads, a static rim with the same palette keeps the logo visually complete
- * instead of collapsing to the bare child.
+ * it loads, a refined rim with the same palette and bevel keeps the logo
+ * visually complete and moving instead of collapsing to the bare child.
  */
 const CANVASKIT_WASM_PATH = "/canvaskit.wasm";
 
@@ -109,6 +109,7 @@ type MetalStyle = {
   opacity?: number;
   glow?: number;
   colors?: readonly MetalStop[];
+  paused?: boolean;
   children?: React.ReactNode;
 };
 
@@ -134,6 +135,7 @@ const MetalFallback = memo(function MetalFallback({
   borderRadius,
   opacity = CONF.opacity,
   glow = CONF.glow,
+  paused = false,
   style,
 }: MetalStyle) {
   const [measured, setMeasured] = useState({ width: 0, height: 0 });
@@ -175,6 +177,11 @@ const MetalFallback = memo(function MetalFallback({
   );
 
   const ringColor = getPaletteColor(colors);
+  const radioAnillo = Math.max(
+    0,
+    Math.min(measured.width, measured.height) / 2 - borderWidth / 2,
+  );
+  const grosorCresta = Math.max(0.75, borderWidth * 0.14);
 
   const stops = useMemo(() => {
     const palette = (
@@ -203,15 +210,17 @@ const MetalFallback = memo(function MetalFallback({
     Math.abs(radius - Math.min(measured.width, measured.height) / 2) <= 1;
 
   useEffect(() => {
-    if (!esCirculo || reducirMovimiento) {
-      giro.setValue(0);
+    if (!esCirculo || reducirMovimiento || paused) {
+      if (!paused) {
+        giro.setValue(0);
+      }
       return;
     }
 
     const animacion = Animated.loop(
       Animated.timing(giro, {
         toValue: 1,
-        duration: 6400,
+        duration: 7000,
         easing: Easing.linear,
         useNativeDriver: false,
       }),
@@ -220,7 +229,7 @@ const MetalFallback = memo(function MetalFallback({
     animacion.start();
 
     return () => animacion.stop();
-  }, [esCirculo, reducirMovimiento, giro]);
+  }, [esCirculo, reducirMovimiento, paused, giro]);
 
   const rotacion = useMemo(
     () =>
@@ -282,15 +291,29 @@ const MetalFallback = memo(function MetalFallback({
               <Circle
                 cx={measured.width / 2}
                 cy={measured.height / 2}
-                r={Math.max(
-                  0,
-                  Math.min(measured.width, measured.height) / 2 -
-                    borderWidth / 2,
-                )}
+                r={radioAnillo}
                 fill="none"
                 stroke={`url(#${gradientId})`}
                 strokeWidth={borderWidth}
                 opacity={opacity}
+              />
+              <Circle
+                cx={measured.width / 2}
+                cy={measured.height / 2}
+                r={radioAnillo + borderWidth * 0.18}
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth={grosorCresta}
+                opacity={opacity * 0.12}
+              />
+              <Circle
+                cx={measured.width / 2}
+                cy={measured.height / 2}
+                r={Math.max(0, radioAnillo - borderWidth * 0.18)}
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth={grosorCresta}
+                opacity={opacity * 0.08}
               />
             </Svg>
           </Animated.View>

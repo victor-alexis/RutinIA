@@ -42,6 +42,12 @@ export default function Root({ children }: PropsWithChildren) {
           rel="stylesheet"
         />
 
+        {/* Google Fonts - Cinzel Decorative (marca y splash de entrada) */}
+        <link
+          href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@400;700;900&display=swap"
+          rel="stylesheet"
+        />
+
         {/* Ionicons & Base Web Styles */}
         <style dangerouslySetInnerHTML={{ __html: `
           * {
@@ -167,7 +173,7 @@ export default function Root({ children }: PropsWithChildren) {
               radial-gradient(58% 42% at 50% 40%, rgba(244, 119, 50, 0.10) 0%, transparent 70%),
               radial-gradient(52% 40% at 50% 58%, rgba(194, 36, 61, 0.08) 0%, transparent 74%);
             opacity: 1;
-            transition: opacity 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+            transition: opacity 0.6s cubic-bezier(0.4, 0, 0.2, 1);
             -webkit-tap-highlight-color: transparent;
           }
           #rutinia-boot.rb-out {
@@ -233,13 +239,14 @@ export default function Root({ children }: PropsWithChildren) {
           }
           #rutinia-boot .rb-word {
             margin-top: 34px;
-            font-family: 'Outfit', system-ui, -apple-system, 'Segoe UI', sans-serif;
+            font-family: 'Cinzel Decorative', Georgia, 'Times New Roman', serif;
             font-weight: 700;
-            font-size: 24px;
-            line-height: 30px;
-            letter-spacing: 9px;
-            padding-left: 9px;
+            font-size: 25px;
+            line-height: 32px;
+            letter-spacing: 4.5px;
+            padding-left: 4.5px;
             color: #F7F3EE;
+            text-shadow: 0 0 18px rgba(255, 196, 150, 0.16);
             animation: rb-rise 0.72s 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
           }
           #rutinia-boot .rb-line {
@@ -343,6 +350,24 @@ export default function Root({ children }: PropsWithChildren) {
                   fill="none"
                   stroke="url(#rb-metal)"
                   strokeWidth="13"
+                />
+                <circle
+                  cx="100"
+                  cy="100"
+                  r="92.3"
+                  fill="none"
+                  stroke="#FFFFFF"
+                  strokeOpacity="0.12"
+                  strokeWidth="1.8"
+                />
+                <circle
+                  cx="100"
+                  cy="100"
+                  r="87.7"
+                  fill="none"
+                  stroke="#FFFFFF"
+                  strokeOpacity="0.08"
+                  strokeWidth="1.8"
                 />
               </svg>
               <svg

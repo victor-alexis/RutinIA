@@ -77,6 +77,9 @@ export default function RootLayout() {
     Outfit_900Black,
     BodoniModa_700Bold,
     DMSans_400Regular,
+    CinzelDecorative_400Regular: require('../../assets/fonts/CinzelDecorative-Regular.ttf'),
+    CinzelDecorative_700Bold: require('../../assets/fonts/CinzelDecorative-Bold.ttf'),
+    CinzelDecorative_900Black: require('../../assets/fonts/CinzelDecorative-Black.ttf'),
     ...Ionicons.font,
   });
 

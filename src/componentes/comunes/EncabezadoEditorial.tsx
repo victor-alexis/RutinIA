@@ -8,7 +8,7 @@ import {
   ViewStyle,
 } from 'react-native';
 
-import { fuentes, noir } from '../../constantes/colores';
+import { fuentesDecorativas, fuentes, noir } from '../../constantes/colores';
 import { useLayout } from '../../hooks/useLayout';
 import {
   CuentaRutinia,
@@ -77,10 +77,10 @@ function EncabezadoEditorial({ title = 'RutinIA', mostrarLogo = false, style }: 
               direction="horizontal"
               scale={3}
               style={{
-                fontSize: isCompact ? 19 : 21,
-                lineHeight: 24,
-                fontFamily: fuentes.extraBold,
-                letterSpacing: -0.55,
+                fontSize: isCompact ? 17 : 19,
+                lineHeight: 23,
+                fontFamily: fuentesDecorativas.bold,
+                letterSpacing: 0.2,
               }}
             >
 
