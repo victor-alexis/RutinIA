@@ -15,7 +15,6 @@ import { Canvas, Fill, Shader, Skia } from "@shopify/react-native-skia";
 import {
   useDerivedValue,
   useFrameCallback,
-  useReducedMotion,
   useSharedValue,
   type FrameInfo,
 } from "react-native-reanimated";
@@ -117,7 +116,6 @@ export const Metal: React.FC<IMetal> & React.FunctionComponent<IMetal> =
       speedRef.value = speed;
 
       const [backgrounded, setBackgrounded] = useState<boolean>(false);
-      const reduceMotion = useReducedMotion();
 
       useEffect(() => {
         const subscription = AppState.addEventListener(
@@ -130,17 +128,14 @@ export const Metal: React.FC<IMetal> & React.FunctionComponent<IMetal> =
         return () => subscription.remove();
       }, []);
 
-      const running = !paused && !backgrounded && !reduceMotion;
+      const running = !paused && !backgrounded;
 
       const frameCallback = useFrameCallback((frameInfo: FrameInfo) => {
         "worklet";
 
         if (frameInfo.timeSincePreviousFrame != null) {
-          // Clamp large frame gaps after resuming from background so the metal
-          // never jumps or flickers on the first frame.
           time.value +=
-            Math.min(frameInfo.timeSincePreviousFrame / 1000, 0.05) *
-            speedRef.value;
+            (frameInfo.timeSincePreviousFrame / 1000) * speedRef.value;
         }
       }, false);
 
