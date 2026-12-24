@@ -6,17 +6,28 @@ import React, {
   lazy,
   memo,
   useCallback,
+  useEffect,
+  useId,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import {
+  Animated,
+  Easing,
   StyleSheet,
   View,
   type LayoutChangeEvent,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import Svg, {
+  Circle,
+  Defs,
+  LinearGradient as SvgLinearGradient,
+  Stop,
+} from "react-native-svg";
 import { LoadSkiaWeb } from "@shopify/react-native-skia/lib/module/web";
 
 import { CONF, METAL_COLORS } from "./const";
@@ -111,9 +122,10 @@ function getPaletteColor(colors: readonly MetalStop[] | undefined): string {
 }
 
 /**
- * Static rim shown only while CanvasKit loads. It uses the same outer edge,
- * radius, thickness and palette so the swap to the animated shader does not
- * move or resize the logo.
+ * Vista de respaldo mientras CanvasKit carga (o si no puede cargar). Mantiene
+ * exactamente el mismo borde, radio, grosor y paleta que el Metal original y,
+ * en formas circulares, añade un barrido continuo del gradiente para no perder
+ * el dinamismo del shader mientras llega el WebAssembly.
  */
 const MetalFallback = memo(function MetalFallback({
   children,
@@ -125,6 +137,16 @@ const MetalFallback = memo(function MetalFallback({
   style,
 }: MetalStyle) {
   const [measured, setMeasured] = useState({ width: 0, height: 0 });
+  const [reducirMovimiento] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+
+  const giro = useRef(new Animated.Value(0)).current;
+  const idUnico = useId().replace(/:/g, "");
+  const gradientId = `metal-web-fallback-${idUnico || "ring"}`;
 
   const onLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -154,28 +176,143 @@ const MetalFallback = memo(function MetalFallback({
 
   const ringColor = getPaletteColor(colors);
 
+  const stops = useMemo(() => {
+    const palette = (
+      colors && colors.length > 0 ? colors : METAL_COLORS.chromatic
+    ).slice(0, 8);
+    const base = palette.map((stop) =>
+      typeof stop === "string"
+        ? { color: stop, alpha: 1 }
+        : { color: stop.color, alpha: stop.alpha },
+    );
+    // El shader original refleja la paleta para que el primer y el último
+    // color se encuentren; replicamos ese espejo en el gradiente web.
+    const mirrored =
+      base.length > 2 ? [...base, ...base.slice(1, -1).reverse()] : base;
+
+    return mirrored.map((stop, index, list) => ({
+      ...stop,
+      offset: list.length > 1 ? index / (list.length - 1) : 0,
+    }));
+  }, [colors]);
+
+  const esCirculo =
+    measured.width > 0 &&
+    measured.height > 0 &&
+    Math.abs(measured.width - measured.height) <= 1 &&
+    Math.abs(radius - Math.min(measured.width, measured.height) / 2) <= 1;
+
+  useEffect(() => {
+    if (!esCirculo || reducirMovimiento) {
+      giro.setValue(0);
+      return;
+    }
+
+    const animacion = Animated.loop(
+      Animated.timing(giro, {
+        toValue: 1,
+        duration: 6400,
+        easing: Easing.linear,
+        useNativeDriver: false,
+      }),
+    );
+
+    animacion.start();
+
+    return () => animacion.stop();
+  }, [esCirculo, reducirMovimiento, giro]);
+
+  const rotacion = useMemo(
+    () =>
+      giro.interpolate({
+        inputRange: [0, 1],
+        outputRange: ["0deg", "360deg"],
+      }),
+    [giro],
+  );
+
   return (
     <View style={style} onLayout={onLayout}>
       {children}
 
       {measured.width > 0 && measured.height > 0 ? (
-        <View
-          pointerEvents="none"
-          style={[
-            styles.rim,
-            {
-              width: measured.width,
-              height: measured.height,
-              borderWidth,
-              borderRadius: radius,
-              borderColor: ringColor,
-              opacity,
-              shadowColor: ringColor,
-              shadowOpacity: glow * 0.5,
-              shadowRadius: Math.max(6, borderWidth * 2.5),
-            },
-          ]}
-        />
+        esCirculo ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.rim,
+              {
+                width: measured.width,
+                height: measured.height,
+                transform: [{ rotate: rotacion }],
+                ...(typeof document !== "undefined"
+                  ? {
+                      filter: `drop-shadow(0 0 ${Math.max(
+                        6,
+                        borderWidth * 1.5,
+                      )}px ${ringColor}88)`,
+                    }
+                  : {}),
+              },
+            ]}
+          >
+            <Svg
+              width={measured.width}
+              height={measured.height}
+              viewBox={`0 0 ${measured.width} ${measured.height}`}
+            >
+              <Defs>
+                <SvgLinearGradient
+                  id={gradientId}
+                  x1="0%"
+                  y1="0%"
+                  x2="100%"
+                  y2="100%"
+                >
+                  {stops.map((stop, index) => (
+                    <Stop
+                      key={`${stop.color}-${index}`}
+                      offset={stop.offset}
+                      stopColor={stop.color}
+                      stopOpacity={stop.alpha}
+                    />
+                  ))}
+                </SvgLinearGradient>
+              </Defs>
+              <Circle
+                cx={measured.width / 2}
+                cy={measured.height / 2}
+                r={Math.max(
+                  0,
+                  Math.min(measured.width, measured.height) / 2 -
+                    borderWidth / 2,
+                )}
+                fill="none"
+                stroke={`url(#${gradientId})`}
+                strokeWidth={borderWidth}
+                opacity={opacity}
+              />
+            </Svg>
+          </Animated.View>
+        ) : (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.rim,
+              {
+                width: measured.width,
+                height: measured.height,
+                borderWidth,
+                borderRadius: radius,
+                borderColor: ringColor,
+                opacity,
+                shadowColor: ringColor,
+                shadowOpacity: glow * 0.5,
+                shadowRadius: Math.max(6, borderWidth * 2.5),
+              },
+            ]}
+          />
+        )
       ) : null}
     </View>
   );

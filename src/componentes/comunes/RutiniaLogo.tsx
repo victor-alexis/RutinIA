@@ -19,7 +19,7 @@ export interface RutiniaLogoProps {
 /**
  * The exact molten metal palette from reacticx.com/components/metal.
  */
-const REACTICX_METAL_COLORS: readonly string[] = [
+export const REACTICX_METAL_COLORS: readonly string[] = [
   '#120703',
   '#321006',
   '#67210C',
