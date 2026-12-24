@@ -12,10 +12,11 @@ import {
 import { BodoniModa_700Bold } from '@expo-google-fonts/bodoni-moda';
 import { DMSans_400Regular } from '@expo-google-fonts/dm-sans';
 import { Ionicons } from '@expo/vector-icons';
-import { View, Platform, StatusBar as RNStatusBar } from 'react-native';
+import { AppState, View, Platform, StatusBar as RNStatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { colores } from '../constantes/colores';
 import { inicializarCuentas } from '../servicios/cuentas';
+import { sincronizarColaOffline } from '../utilidades/colaOfflineSesiones';
 
 import ConfirmModalGlobal from '../componentes/modales/ConfirmModalGlobal';
 import { RutiniaLogo } from '../componentes/comunes/RutiniaLogo';
@@ -39,12 +40,33 @@ export default function RootLayout() {
     inicializarCuentas()
       .catch((err) => console.warn('No se pudo inicializar la sesión:', err))
       .finally(() => {
-        if (activo) setCuentasListas(true);
+        if (activo) {
+          setCuentasListas(true);
+          void sincronizarColaOffline();
+        }
       });
     return () => {
       activo = false;
     };
   }, []);
+
+  // Reintentar sesiones offline al volver a la app o recuperar conexión en Web.
+  useEffect(() => {
+    if (!cuentasListas) return;
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const alConectar = () => {
+        void sincronizarColaOffline();
+      };
+      window.addEventListener('online', alConectar);
+      return () => window.removeEventListener('online', alConectar);
+    }
+    const sub = AppState.addEventListener('change', (estado) => {
+      if (estado === 'active') {
+        void sincronizarColaOffline();
+      }
+    });
+    return () => sub.remove();
+  }, [cuentasListas]);
 
   const [fontsLoaded, fontsError] = useFonts({
     Outfit_400Regular,

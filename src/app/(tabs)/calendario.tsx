@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
@@ -53,6 +53,7 @@ export default function CalendarioScreen() {
   const [registroEjecutar, setRegistroEjecutar] = useState<Registro | null>(null);
   const [modalEjecutarVisible, setModalEjecutarVisible] = useState(false);
   const [sesionActivaInfo, setSesionActivaInfo] = useState<SesionActivaInfo | null>(null);
+  const prevSesionIdRef = useRef<string | null>(null);
   const [modoResumenModal, setModoResumenModal] = useState(false);
 
   const cargarDatosMes = useCallback(() => {
@@ -72,8 +73,13 @@ export default function CalendarioScreen() {
 
   useEffect(() => {
     const unsubSesion = subscribirSesionActiva((info) => {
+      const idActual = info?.registroId ?? null;
+      const cambioSesion = idActual !== prevSesionIdRef.current;
+      prevSesionIdRef.current = idActual;
       setSesionActivaInfo(info);
-      cargarDatosMes();
+      if (cambioSesion) {
+        cargarDatosMes();
+      }
     });
     const unsubDatos = subscribirCambioDatos(() => {
       cargarDatosMes();

@@ -372,24 +372,22 @@ export async function actualizarEjecucionEjercicio(
 
 /**
  * Guarda el orden de la sesión en `ejercicios_registro.orden` (best-effort).
- * Si la columna aún no existe (migración 06 pendiente), omite el campo sin
- * romper el guardado de la sesión; el orden sigue conservándose en
- * `detalles_json.ordenSesion` y en el borrador local.
+ * Prueba el primer elemento para detectar si falta la columna y luego actualiza
+ * el resto en paralelo con `Promise.all`.
  */
 export async function actualizarOrdenEjerciciosRegistro(
   items: { id: string; orden: number }[]
 ): Promise<void> {
   if (items.length === 0) return;
 
-  for (const item of items) {
-    try {
-      const { error } = await supabase
-        .from('ejercicios_registro')
-        .update({ orden: item.orden })
-        .eq('id', item.id);
+  const [primero, ...resto] = items;
+  try {
+    const { error } = await supabase
+      .from('ejercicios_registro')
+      .update({ orden: primero.orden })
+      .eq('id', primero.id);
 
-      if (!error) continue;
-
+    if (error) {
       const columnaAusente =
         error.code === '42703' ||
         error.code === 'PGRST204' ||
@@ -400,15 +398,82 @@ export async function actualizarOrdenEjerciciosRegistro(
         );
         return;
       }
-
       console.warn(
         'No se pudo guardar el orden de un ejercicio de la sesión:',
         error.message
       );
-    } catch (err) {
-      console.warn('No se pudo guardar el orden de un ejercicio de la sesión:', err);
+    }
+  } catch (err) {
+    console.warn('No se pudo guardar el orden de un ejercicio de la sesión:', err);
+  }
+
+  if (resto.length === 0) return;
+  await Promise.all(
+    resto.map(async (item) => {
+      try {
+        const { error } = await supabase
+          .from('ejercicios_registro')
+          .update({ orden: item.orden })
+          .eq('id', item.id);
+        if (error) {
+          console.warn(
+            'No se pudo guardar el orden de un ejercicio de la sesión:',
+            error.message
+          );
+        }
+      } catch (err) {
+        console.warn('No se pudo guardar el orden de un ejercicio de la sesión:', err);
+      }
+    })
+  );
+}
+
+/**
+ * Persiste en paralelo un lote de ejercicios existentes y nuevos de una sesión.
+ */
+export async function persistirLoteEjerciciosSesion(
+  existentes: {
+    id: string;
+    datos: Parameters<typeof actualizarEjecucionEjercicio>[1];
+    orden: number;
+  }[],
+  nuevos: {
+    datos: Parameters<typeof crearEjercicioRegistroSesion>[0];
+    orden: number;
+  }[]
+): Promise<{ idsConservados: string[]; idsConOrden: { id: string; orden: number }[]; limpiezaSegura: boolean }> {
+  const resultadosExistentes = await Promise.all(
+    existentes.map(async (item) => {
+      await actualizarEjecucionEjercicio(item.id, item.datos);
+      return { id: item.id, orden: item.orden };
+    })
+  );
+
+  const resultadosNuevos = await Promise.all(
+    nuevos.map(async (item) => {
+      const filaId = await crearEjercicioRegistroSesion(item.datos);
+      return filaId ? { id: filaId, orden: item.orden } : null;
+    })
+  );
+
+  const idsConservados: string[] = [];
+  const idsConOrden: { id: string; orden: number }[] = [];
+  let limpiezaSegura = true;
+
+  for (const r of resultadosExistentes) {
+    idsConservados.push(r.id);
+    idsConOrden.push(r);
+  }
+  for (const r of resultadosNuevos) {
+    if (r) {
+      idsConservados.push(r.id);
+      idsConOrden.push(r);
+    } else {
+      limpiezaSegura = false;
     }
   }
+
+  return { idsConservados, idsConOrden, limpiezaSegura };
 }
 
 /** Crea una fila del ejercicio recién añadido en el registro del día. */

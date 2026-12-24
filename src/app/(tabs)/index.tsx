@@ -130,6 +130,7 @@ export default function Semana() {
 
   // Partida en curso / Entrenamiento activo
   const [sesionActivaInfo, setSesionActivaInfo] = useState<SesionActivaInfo | null>(null);
+  const prevSesionIdRef = useRef<string | null>(null);
   const [modoReanudar, setModoReanudar] = useState(false);
   const [modoResumenModal, setModoResumenModal] = useState(false);
 
@@ -203,11 +204,17 @@ export default function Semana() {
   }, [ahoraSaludo, cargarActividad]);
 
   // Suscripción reactiva global: actualiza el estado de inmediato (0 ms) cuando
-  // inicia, avanza o termina una sesión, o cuando se modifica cualquier rutina o plan
+  // inicia, avanza o termina una sesión, y solo recarga Supabase cuando cambia la
+  // identidad de la sesión activa (evita queries en cada pulsación de tecla).
   useEffect(() => {
     const unsubSesion = subscribirSesionActiva((active) => {
+      const idActual = active?.registroId ?? null;
+      const cambioSesion = idActual !== prevSesionIdRef.current;
+      prevSesionIdRef.current = idActual;
       setSesionActivaInfo(active);
-      cargar();
+      if (cambioSesion) {
+        cargar();
+      }
     });
 
     const unsubDatos = subscribirCambioDatos(() => {
@@ -215,6 +222,7 @@ export default function Semana() {
       cargarActividad();
       seguro(async () => {
         const active = await obtenerSesionActivaInfo();
+        prevSesionIdRef.current = active?.registroId ?? null;
         setSesionActivaInfo(active);
       });
     });
@@ -240,64 +248,61 @@ export default function Semana() {
     cargarActividad();
   }, [cargarActividad]));
 
-  const reanudarPartidaEnCurso = useCallback(() => {
+  const reanudarPartidaEnCurso = useCallback(async () => {
     if (!sesionActivaInfo) return;
     const targetSesion = sesionActivaInfo;
     setModoReanudar(true);
 
-    // 2. Esperar al desmonte del modal y luego buscar el registro
-    setTimeout(async () => {
-      try {
+    try {
+      // Buscar primero en los registros ya cargados en memoria para apertura instantánea (0 ms)
+      let reg = registros.find((r) => r.id === targetSesion.registroId) || null;
+
+      if (!reg) {
         const regs = await registrosDeRango(targetSesion.fechaISO, targetSesion.fechaISO).catch(() => []);
-        let reg = regs.find((r) => r.id === targetSesion.registroId) || null;
+        reg = regs.find((r) => r.id === targetSesion.registroId) || null;
+      }
 
-        // Fallback 1: Buscar en los registros ya cargados en memoria
-        if (!reg) {
-          reg = registros.find((r) => r.id === targetSesion.registroId) || null;
+      // Fallback: reconstruir registro a partir del borrador persistente en almacenamiento
+      if (!reg) {
+        const borrador = await obtenerBorradorSesion(targetSesion.registroId);
+        if (borrador) {
+          reg = {
+            id: targetSesion.registroId,
+            fecha: targetSesion.fechaISO,
+            rutina_id: null,
+            completado: false,
+            notas: borrador.notasSesion || null,
+            rutinas: { nombre: targetSesion.nombreRutina },
+            ejercicios_registro: (borrador.ejerciciosState || []).map((ej) => ({
+              id: ej.id,
+              registro_id: targetSesion.registroId,
+              nombre: ej.nombre,
+              series: ej.series.length,
+              repeticiones: null,
+              peso: null,
+              completado: ej.series.every((s) => s.completado),
+            })),
+          };
         }
+      }
 
-        // Fallback 2: Reconstruir registro a partir del borrador persistente en almacenamiento
-        if (!reg) {
-          const borrador = await obtenerBorradorSesion(targetSesion.registroId);
-          if (borrador) {
-            reg = {
-              id: targetSesion.registroId,
-              fecha: targetSesion.fechaISO,
-              rutina_id: null,
-              completado: false,
-              notas: borrador.notasSesion || null,
-              rutinas: { nombre: targetSesion.nombreRutina },
-              ejercicios_registro: (borrador.ejerciciosState || []).map((ej) => ({
-                id: ej.id,
-                registro_id: targetSesion.registroId,
-                nombre: ej.nombre,
-                series: ej.series.length,
-                repeticiones: null,
-                peso: null,
-                completado: ej.series.every((s) => s.completado),
-              })),
-            };
-          }
-        }
-
-        if (reg) {
-          // Navegamos al día correcto y abrimos el modal de ejecución
-          const fechaObj = parseISO(targetSesion.fechaISO);
-          setDiaActivo(fechaObj);
-          setRef(fechaObj);
-          setRegistroEjecutar(reg);
-          setModalEjecutarVisible(true);
-        } else {
-          console.warn('[Rutinia] No se encontró el registro para reanudar:', targetSesion.registroId);
-          setModoReanudar(false);
-          setSesionActivaInfo(null);
-        }
-      } catch (err) {
-        console.warn('[Rutinia] Error al reanudar entrenamiento:', err);
+      if (reg) {
+        // Navegamos al día correcto y abrimos el modal de ejecución
+        const fechaObj = parseISO(targetSesion.fechaISO);
+        setDiaActivo(fechaObj);
+        setRef(fechaObj);
+        setRegistroEjecutar(reg);
+        setModalEjecutarVisible(true);
+      } else {
+        console.warn('[Rutinia] No se encontró el registro para reanudar:', targetSesion.registroId);
         setModoReanudar(false);
         setSesionActivaInfo(null);
       }
-    }, 150);
+    } catch (err) {
+      console.warn('[Rutinia] Error al reanudar entrenamiento:', err);
+      setModoReanudar(false);
+      setSesionActivaInfo(null);
+    }
   }, [sesionActivaInfo, registros]);
 
   useEffect(() => {

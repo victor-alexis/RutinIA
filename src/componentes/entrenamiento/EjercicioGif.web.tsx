@@ -5,13 +5,16 @@ export default function EjercicioGif({
   uri,
   style,
   contentFit = 'contain',
+  animated = true,
+  paused = false,
   accessibilityLabel,
 }: EjercicioGifProps) {
   if (!uri) return null;
+  const inactivo = paused || animated === false;
 
   return (
     <View
-      style={[styles.container, style]}
+      style={[styles.container, style, inactivo && styles.pausedWrap]}
       accessible={Boolean(accessibilityLabel)}
       accessibilityRole={accessibilityLabel ? 'image' : undefined}
       accessibilityLabel={accessibilityLabel}
@@ -20,6 +23,7 @@ export default function EjercicioGif({
         src={uri}
         alt={accessibilityLabel || 'Ejercicio'}
         loading="lazy"
+        decoding="async"
         style={{
           width: '100%',
           height: '100%',
@@ -43,6 +47,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'transparent',
   },
+  pausedWrap: {
+    opacity: 0.88,
+  },
 });
-
-

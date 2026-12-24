@@ -9,6 +9,10 @@ export interface PreferenciaCargaEjercicio {
   kgPorPlaca: number | null;
   discosDisponibles: number[];
   esUnilateral?: boolean;
+  modoReps?: 'reps' | 'rango';
+  incrementoPeso?: number;
+  descansoSegundos?: number;
+  notaFija?: string;
 }
 
 export type PreferenciasCargaPorEjercicio = Record<string, PreferenciaCargaEjercicio>;
@@ -51,6 +55,25 @@ export function normalizarPreferenciaCarga(
         .filter((peso) => Number.isFinite(peso) && peso > 0)
     : DISCOS_DISPONIBLES_POR_DEFECTO;
   const kgPorPlaca = Number(preferencia?.kgPorPlaca);
+  const incrementoRaw = Number(preferencia?.incrementoPeso);
+  const incrementoPeso =
+    incrementoRaw === 1.25 || incrementoRaw === 2.5 || incrementoRaw === 5
+      ? incrementoRaw
+      : undefined;
+  const descansoRaw = preferencia?.descansoSegundos;
+  const descansoSegundos =
+    descansoRaw !== undefined && Number.isFinite(Number(descansoRaw)) && Number(descansoRaw) >= 0
+      ? Math.round(Number(descansoRaw))
+      : undefined;
+  const modoReps =
+    preferencia?.modoReps === 'reps' || preferencia?.modoReps === 'rango'
+      ? preferencia.modoReps
+      : undefined;
+  const notaFija =
+    typeof preferencia?.notaFija === 'string' && preferencia.notaFija.trim().length > 0
+      ? preferencia.notaFija.trim()
+      : undefined;
+
   return {
     tipo: esTipoCarga(preferencia?.tipo) ? preferencia.tipo : 'kg',
     pesoBarra: Number.isFinite(Number(preferencia?.pesoBarra)) && Number(preferencia?.pesoBarra) >= 0
@@ -64,6 +87,10 @@ export function normalizarPreferenciaCarga(
     ...(typeof preferencia?.esUnilateral === 'boolean'
       ? { esUnilateral: preferencia.esUnilateral }
       : {}),
+    ...(modoReps ? { modoReps } : {}),
+    ...(incrementoPeso ? { incrementoPeso } : {}),
+    ...(descansoSegundos !== undefined ? { descansoSegundos } : {}),
+    ...(notaFija ? { notaFija } : {}),
   };
 }
 

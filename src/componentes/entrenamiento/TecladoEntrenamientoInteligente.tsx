@@ -8,8 +8,15 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { fuentes, noir } from '../../constantes/colores';
-import { vibrarBoton } from '../../utilidades/hapticos';
+import { vibrarBoton, vibrarExito, vibrarFallo, vibrarTecla } from '../../utilidades/hapticos';
 import { useLayout } from '../../hooks/useLayout';
 import type { CargaSerie, ModoMetricaCardio, ModoTiempoCardio, TipoCarga } from '../../tipos';
 import { calcularKgDesdeCarga, formatearComposicionDiscos, PREFERENCIA_CARGA_POR_DEFECTO, type PreferenciaCargaEjercicio } from '../../utilidades/cargasEjercicio';
@@ -55,6 +62,8 @@ type Props = {
   onClose: () => void;
   /** Notifica la altura real del panel para mantener el campo activo visible. */
   onMedirAltura?: (altura: number) => void;
+  incrementoFavorito?: number;
+  onCambiarIncrementoFavorito?: (inc: number) => void;
 };
 
 export default function TecladoEntrenamientoInteligente({
@@ -82,8 +91,23 @@ export default function TecladoEntrenamientoInteligente({
   onCompletarSerie,
   onClose,
   onMedirAltura,
+  incrementoFavorito = 2.5,
+  onCambiarIncrementoFavorito,
 }: Props) {
   const { barBottomPadding, isLandscape, isTablet } = useLayout();
+  const translateY = useSharedValue(visible ? 0 : 320);
+
+  useEffect(() => {
+    if (visible) {
+      translateY.value = withSpring(0, { damping: 24, stiffness: 280, mass: 0.7 });
+    } else {
+      translateY.value = withTiming(320, { duration: 160, easing: Easing.in(Easing.cubic) });
+    }
+  }, [visible, translateY]);
+
+  const panelAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.value }],
+  }));
   const [campoRangoActivo, setCampoRangoActivo] = useState<'reps' | 'min' | 'max'>('reps');
   const [rangoMinTexto, setRangoMinTexto] = useState(repsMin != null ? String(repsMin) : '');
   const [rangoMaxTexto, setRangoMaxTexto] = useState(repsMax != null ? String(repsMax) : '');
@@ -189,7 +213,7 @@ export default function TecladoEntrenamientoInteligente({
   // Lógica de digitación
   const presionarDigito = useCallback(
     (d: string) => {
-      vibrarBoton(10);
+      vibrarTecla();
       if (
         !valorEditable ||
         valorEditable === '0' ||
@@ -255,6 +279,7 @@ export default function TecladoEntrenamientoInteligente({
       vibrarBoton(20);
       return;
     }
+    vibrarExito();
     onCompletarSerie();
   };
 
@@ -315,7 +340,8 @@ export default function TecladoEntrenamientoInteligente({
 
   // Chips rápidos de RIR / Intensidad
   const seleccionarRIR = (rir: string) => {
-    vibrarBoton(15);
+    if (rir === '0' && esRIR) vibrarFallo();
+    else vibrarBoton(14);
     onChangeValor(rir);
   };
 
@@ -332,12 +358,13 @@ export default function TecladoEntrenamientoInteligente({
   if (!visible) return null;
 
   return (
-    <View
+    <Animated.View
       style={[
         styles.contenedorOverlay,
         {
           paddingBottom: Math.max(barBottomPadding, 8),
         },
+        panelAnimStyle,
       ]}
       onLayout={(event) => onMedirAltura?.(event.nativeEvent.layout.height)}
     >
@@ -503,29 +530,32 @@ export default function TecladoEntrenamientoInteligente({
                 {/* Botones de incremento / decremento rápido */}
                 <View style={styles.steppersRow}>
                   <Pressable
-                    onPress={() => ajustarPeso(-2.5)}
+                    onPress={() => ajustarPeso(-incrementoFavorito)}
                     style={({ pressed }) => [styles.btnStepper, pressed && styles.btnStepperPressed]}
                   >
-                    <Text style={styles.btnStepperText}>-2.5</Text>
+                    <Text style={styles.btnStepperText}>-{incrementoFavorito}</Text>
                   </Pressable>
-                  <Pressable
-                    onPress={() => ajustarPeso(1.25)}
-                    style={({ pressed }) => [styles.btnStepper, pressed && styles.btnStepperPressed]}
-                  >
-                    <Text style={styles.btnStepperText}>+1.25</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => ajustarPeso(2.5)}
-                    style={({ pressed }) => [styles.btnStepper, styles.btnStepperAccent, pressed && styles.btnStepperPressed]}
-                  >
-                    <Text style={[styles.btnStepperText, { color: noir.info }]}>+2.5</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => ajustarPeso(5)}
-                    style={({ pressed }) => [styles.btnStepper, pressed && styles.btnStepperPressed]}
-                  >
-                    <Text style={styles.btnStepperText}>+5</Text>
-                  </Pressable>
+                  {([1.25, 2.5, 5] as const).map((inc) => {
+                    const esFav = incrementoFavorito === inc;
+                    return (
+                      <Pressable
+                        key={inc}
+                        onPress={() => {
+                          ajustarPeso(inc);
+                          if (!esFav) onCambiarIncrementoFavorito?.(inc);
+                        }}
+                        style={({ pressed }) => [
+                          styles.btnStepper,
+                          esFav && styles.btnStepperAccent,
+                          pressed && styles.btnStepperPressed,
+                        ]}
+                      >
+                        <Text style={[styles.btnStepperText, esFav && { color: noir.info }]}>
+                          +{inc}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
                 </View>
 
                 {/* Botón Copiar Previo */}
@@ -910,7 +940,7 @@ export default function TecladoEntrenamientoInteligente({
           </View>
         </View>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -8,8 +8,15 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Animated, {
+  FadeIn,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 import { fuentes, noir } from '../../constantes/colores';
-import { vibrarBoton } from '../../utilidades/hapticos';
+import { vibrarBoton, vibrarExito, vibrarFallo } from '../../utilidades/hapticos';
 import { DROPSET_MAX_DROPS, calcularKgSugeridoDrop } from '../../constantes/entrenamiento';
 import type {
   CargaSerie,
@@ -69,6 +76,7 @@ interface SerieItem {
     rir?: string;
     completado?: boolean;
   }[];
+  insignia?: { tipo: 'pr' | 'sobrecarga'; texto: string } | null;
 }
 
 interface Props {
@@ -77,6 +85,7 @@ interface Props {
   esUnilateral?: boolean;
   esCardio?: boolean;
   nombreEjercicio?: string;
+  cargandoPrevia?: boolean;
   focusCampoActivo?: {
     sIdx: number;
     campo: CampoFocoTabla;
@@ -105,11 +114,24 @@ interface Props {
   onCambiarModoMetricaCardio?: (modo: ModoMetricaCardio) => void;
 }
 
-export default function TablaSeriesFocus({
+function SkeletonPrevia() {
+  const opacidad = useSharedValue(0.3);
+  useEffect(() => {
+    opacidad.value = withRepeat(withTiming(0.75, { duration: 700 }), -1, true);
+  }, [opacidad]);
+  const style = useAnimatedStyle(() => ({ opacity: opacidad.value }));
+  return <Animated.View style={[styles.skeletonPrevia, style]} />;
+}
+
+const HIT_SLOP_HEADER = { top: 10, bottom: 10, left: 6, right: 6 };
+const HIT_SLOP_ESTADO = { top: 10, bottom: 10, left: 6, right: 6 };
+
+const TablaSeriesFocus = memo(function TablaSeriesFocus({
   series,
   esUnilateral = false,
   esCardio = false,
   nombreEjercicio,
+  cargandoPrevia = false,
   focusCampoActivo,
   onFocusCampo,
   onToggleCompletado,
@@ -274,14 +296,15 @@ export default function TablaSeriesFocus({
   };
 
   const seleccionarRirFila = (sIdx: number, opcion: { fallo?: boolean; rir?: string }) => {
-    vibrarBoton(10);
     if (opcion.fallo) {
+      vibrarFallo();
       onActualizarSerie(sIdx, {
         estado: 'fallo',
         tipo: 'fallo',
         rir: '0',
       });
     } else {
+      vibrarBoton(10);
       onActualizarSerie(sIdx, {
         estado: 'normal',
         tipo: series[sIdx]?.tipo === 'calentamiento' ? 'calentamiento' : 'normal',
@@ -303,7 +326,7 @@ export default function TablaSeriesFocus({
           activo && styles.headerColBtnActivo,
         ]}
         onPress={() => toggleDropdown('estado')}
-        hitSlop={4}
+        hitSlop={HIT_SLOP_HEADER}
         accessibilityRole="button"
         accessibilityLabel="Opciones de estado de las series"
       >
@@ -399,7 +422,7 @@ export default function TablaSeriesFocus({
             <Pressable
               style={[styles.colInput, styles.headerColBtnStack, modoKg !== 'kg' && styles.headerColBtnActivo]}
               onPress={() => toggleDropdown('kg')}
-              hitSlop={4}
+              hitSlop={HIT_SLOP_HEADER}
               accessibilityRole="button"
               accessibilityLabel="Cambiar modo de carga"
             >
@@ -417,7 +440,7 @@ export default function TablaSeriesFocus({
             <Pressable
               style={[styles.colInput, styles.headerColBtnStack, modoReps !== 'reps' && styles.headerColBtnActivo]}
               onPress={() => toggleDropdown('reps')}
-              hitSlop={4}
+              hitSlop={HIT_SLOP_HEADER}
               accessibilityRole="button"
               accessibilityLabel="Cambiar modo de repeticiones"
             >
@@ -435,7 +458,7 @@ export default function TablaSeriesFocus({
             <Pressable
               style={[styles.colInput, styles.headerColBtnStack, modoKg !== 'kg' && styles.headerColBtnActivo]}
               onPress={() => toggleDropdown('kg')}
-              hitSlop={4}
+              hitSlop={HIT_SLOP_HEADER}
               accessibilityRole="button"
               accessibilityLabel="Cambiar modo de carga"
             >
@@ -453,7 +476,7 @@ export default function TablaSeriesFocus({
             <Pressable
               style={[styles.colInput, styles.headerColBtnStack, modoReps !== 'reps' && styles.headerColBtnActivo]}
               onPress={() => toggleDropdown('reps')}
-              hitSlop={4}
+              hitSlop={HIT_SLOP_HEADER}
               accessibilityRole="button"
               accessibilityLabel="Cambiar modo de repeticiones"
             >
@@ -998,6 +1021,8 @@ export default function TablaSeriesFocus({
                       <Text style={styles.colPreviaText} numberOfLines={2}>
                         {s.previa}
                       </Text>
+                    ) : cargandoPrevia ? (
+                      <SkeletonPrevia />
                     ) : (
                       <Text style={styles.colPreviaEmpty}>—</Text>
                     )}
@@ -1261,7 +1286,8 @@ export default function TablaSeriesFocus({
                   <View style={!esCardio && esUnilateral ? styles.estadoActionsUni : styles.estadoActions}>
                     <Pressable
                       onPress={() => {
-                        vibrarBoton(12);
+                        if (!s.completado) vibrarExito();
+                        else vibrarBoton(10);
                         onToggleCompletado(sIdx);
                       }}
                       style={[
@@ -1270,7 +1296,7 @@ export default function TablaSeriesFocus({
                           ? styles.estadoBtnDoneActive
                           : styles.estadoBtnDoneIdle,
                       ]}
-                      hitSlop={4}
+                      hitSlop={HIT_SLOP_ESTADO}
                       accessibilityRole="button"
                       accessibilityLabel={`Marcar serie ${s.setNum} como completada`}
                     >
@@ -1293,7 +1319,7 @@ export default function TablaSeriesFocus({
                         styles.estadoBtn,
                         s.estado === 'no_hecha' ? styles.estadoBtnPendActive : styles.estadoBtnPendIdle,
                       ]}
-                      hitSlop={4}
+                      hitSlop={HIT_SLOP_ESTADO}
                       accessibilityRole="button"
                       accessibilityLabel={
                         s.estado === 'no_hecha'
@@ -1427,9 +1453,33 @@ export default function TablaSeriesFocus({
                 {(s.esRestPause ||
                   esUnilateral ||
                   s.estado === 'no_hecha' ||
+                  (s.completado && Boolean(s.insignia)) ||
                   (modoReps === 'rango' && esObjetivo && !objetivoVisible) ||
                   (modoReps === 'rango' && sugerirSubirCarga && sIdx === indiceUltimaTrabajada)) && (
                   <View style={styles.serieMetaRow}>
+                    {s.completado && s.insignia && (
+                      <Animated.View
+                        entering={FadeIn.duration(180)}
+                        style={[
+                          styles.serieEstadoBadge,
+                          s.insignia.tipo === 'pr' ? styles.insigniaPR : styles.insigniaSobrecarga,
+                        ]}
+                      >
+                        <Ionicons
+                          name={s.insignia.tipo === 'pr' ? 'trophy' : 'flame'}
+                          size={9}
+                          color={s.insignia.tipo === 'pr' ? noir.champagne : noir.mint}
+                        />
+                        <Text
+                          style={[
+                            styles.serieEstadoText,
+                            { color: s.insignia.tipo === 'pr' ? noir.champagne : noir.mint },
+                          ]}
+                        >
+                          {s.insignia.texto}
+                        </Text>
+                      </Animated.View>
+                    )}
                     {esUnilateral && (
                       <Pressable
                         onPress={() => {
@@ -1758,7 +1808,9 @@ export default function TablaSeriesFocus({
       </Modal>
     </View>
   );
-}
+});
+
+export default TablaSeriesFocus;
 
 const styles = StyleSheet.create({
   container: {
@@ -2636,5 +2688,19 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: 'rgba(255,255,255,0.08)',
     marginVertical: 2,
+  },
+  skeletonPrevia: {
+    width: 44,
+    height: 11,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  insigniaPR: {
+    borderColor: 'rgba(255, 209, 102, 0.48)',
+    backgroundColor: 'rgba(255, 209, 102, 0.14)',
+  },
+  insigniaSobrecarga: {
+    borderColor: 'rgba(63, 242, 176, 0.42)',
+    backgroundColor: 'rgba(63, 242, 176, 0.12)',
   },
 });

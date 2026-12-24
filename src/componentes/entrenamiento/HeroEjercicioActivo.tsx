@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -9,6 +9,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { scheduleOnRN } from 'react-native-worklets';
 import { fuentes, noir } from '../../constantes/colores';
 import { vibrarBoton } from '../../utilidades/hapticos';
 import { EjercicioGifInfo, obtenerGifEjercicio } from '../../servicios/ejerciciosGifs';
@@ -61,18 +63,26 @@ interface Props {
   nombrePlan?: string;
   indiceEjercicio?: number;
   totalEjercicios?: number;
+  compacto?: boolean;
+  onToggleCompacto?: () => void;
+  superserieEtiqueta?: string | null;
+  onSwipeEjercicio?: (direccion: -1 | 1) => void;
   onReemplazar?: () => void;
   onOpciones?: () => void;
   onVerPrevia?: () => void;
 }
 
-export default function HeroEjercicioActivo({
+const HeroEjercicioActivo = memo(function HeroEjercicioActivo({
   nombreEjercicio,
   totalSeries,
   objetivoTexto,
   esCardio: esCardioProp,
   indiceEjercicio,
   totalEjercicios,
+  compacto = false,
+  onToggleCompacto,
+  superserieEtiqueta,
+  onSwipeEjercicio,
   onReemplazar,
   onOpciones,
   onVerPrevia,
@@ -100,106 +110,211 @@ export default function HeroEjercicioActivo({
     ? `${equipamientoTexto} · ${totalSeries} ${totalSeries === 1 ? 'split' : 'splits'} · ${objetivoTexto || 'Cardio · Tiempo e Intensidad'}`
     : `${equipamientoTexto} · ${totalSeries} ${totalSeries === 1 ? 'serie' : 'series'} · ${objetivoTexto || 'Fuerza / Hipertrofia'}`;
 
+  const dispararSwipe = (direccion: -1 | 1) => {
+    vibrarBoton(10);
+    onSwipeEjercicio?.(direccion);
+  };
+
+  const swipeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(Boolean(onSwipeEjercicio))
+        .activeOffsetX([-26, 26])
+        .failOffsetY([-14, 14])
+        .onEnd((event) => {
+          if (!onSwipeEjercicio) return;
+          if (event.translationX <= -48 || event.velocityX <= -500) {
+            scheduleOnRN(dispararSwipe, 1);
+          } else if (event.translationX >= 48 || event.velocityX >= 500) {
+            scheduleOnRN(dispararSwipe, -1);
+          }
+        }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [onSwipeEjercicio]
+  );
+
+  const renderPills = (compactMode: boolean) =>
+    (Boolean(onReemplazar) || Boolean(onVerPrevia) || Boolean(onOpciones) || Boolean(onToggleCompacto)) && (
+      <View style={[styles.pillsRow, compactMode && styles.pillsRowCompact]}>
+        {Boolean(onReemplazar) && (
+          <Pressable
+            onPress={() => {
+              vibrarBoton(12);
+              onReemplazar?.();
+            }}
+            style={({ pressed }) => [styles.pillBtn, compactMode && styles.pillBtnCompact, pressed && styles.pillBtnPressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Reemplazar ejercicio"
+          >
+            <Ionicons name="swap-horizontal" size={compactMode ? 13 : 14} color={noir.lavender} />
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={styles.pillText}>
+              Reemplazar
+            </Text>
+          </Pressable>
+        )}
+
+        {Boolean(onVerPrevia) && (
+          <Pressable
+            onPress={() => {
+              vibrarBoton(12);
+              onVerPrevia?.();
+            }}
+            style={({ pressed }) => [styles.pillBtn, compactMode && styles.pillBtnCompact, pressed && styles.pillBtnPressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Ver historial y previa del ejercicio"
+          >
+            <Ionicons name="analytics-outline" size={compactMode ? 13 : 14} color={noir.mint} />
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={styles.pillText}>
+              Previa
+            </Text>
+          </Pressable>
+        )}
+
+        {Boolean(onOpciones) && (
+          <Pressable
+            onPress={() => {
+              vibrarBoton(12);
+              onOpciones?.();
+            }}
+            style={({ pressed }) => [styles.pillBtn, compactMode && styles.pillBtnCompact, pressed && styles.pillBtnPressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Opciones del ejercicio"
+          >
+            <Ionicons name="ellipsis-horizontal" size={compactMode ? 13 : 14} color={noir.platinum} />
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={styles.pillText}>
+              Opciones
+            </Text>
+          </Pressable>
+        )}
+
+        {Boolean(onToggleCompacto) && (
+          <Pressable
+            onPress={() => {
+              vibrarBoton(8);
+              onToggleCompacto?.();
+            }}
+            style={({ pressed }) => [styles.pillIconOnly, pressed && styles.pillBtnPressed]}
+            accessibilityRole="button"
+            accessibilityLabel={compacto ? 'Ampliar vista anatómica' : 'Compactar tarjeta del ejercicio'}
+          >
+            <Ionicons
+              name={compacto ? 'expand-outline' : 'contract-outline'}
+              size={14}
+              color={compacto ? noir.info : noir.muted}
+            />
+          </Pressable>
+        )}
+      </View>
+    );
+
   return (
     <View style={styles.container}>
-      <LinearGradient
-        colors={['rgba(17, 20, 27, 0.96)', 'rgba(9, 11, 16, 0.98)']}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={styles.heroCard}
-      >
-        {/* Visor anatómico superior protagonista */}
-        <Pressable
-          onPress={() => {
-            vibrarBoton(12);
-            setModalTutorialVisible(true);
-          }}
-          style={({ pressed }) => [
-            styles.heroVisualWrap,
-            isCompact && styles.heroVisualWrapCompact,
-            pressed && { opacity: 0.92, transform: [{ scale: 0.992 }] },
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel="Ver tutorial ampliado del ejercicio"
+      <GestureDetector gesture={swipeGesture}>
+        <LinearGradient
+          colors={['rgba(17, 20, 27, 0.96)', 'rgba(9, 11, 16, 0.98)']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={[styles.heroCard, compacto && styles.heroCardCompact]}
         >
-          <View style={styles.heroVisual}>
-            <EjercicioGif
-              uri={gifInfo.gifUrl}
-              style={styles.heroGif}
-              contentFit="contain"
-            />
-            <View style={styles.badgeR}>
-              <Ionicons name="scan-outline" size={13} color={noir.platinum} />
-            </View>
-          </View>
-        </Pressable>
-
-        {/* Bloque textual descriptivo */}
-        <View style={styles.heroCopy}>
-          <Text style={styles.heroEyebrow} numberOfLines={1}>
-            {indiceTexto} · {grupoMuscular}
-          </Text>
-          <Text
-            style={[styles.titulo, isCompact && styles.tituloCompact]}
-            numberOfLines={2}
-          >
-            {nombreEjercicio}
-          </Text>
-          <Text style={styles.heroMeta} numberOfLines={2}>
-            {meta}
-          </Text>
-        </View>
-
-        {/* Acciones rápidas: Reemplazar · Previa · Opciones */}
-        {(Boolean(onReemplazar) || Boolean(onVerPrevia) || Boolean(onOpciones)) && (
-          <View style={styles.pillsRow}>
-            {Boolean(onReemplazar) && (
+          {compacto ? (
+            <>
+              <View style={styles.compactTopRow}>
+                <Pressable
+                  onPress={() => {
+                    vibrarBoton(12);
+                    setModalTutorialVisible(true);
+                  }}
+                  style={styles.compactThumb}
+                  accessibilityRole="button"
+                  accessibilityLabel="Ver tutorial ampliado del ejercicio"
+                >
+                  <EjercicioGif
+                    uri={gifInfo.gifUrl}
+                    style={styles.heroGif}
+                    contentFit="contain"
+                    animated={false}
+                    paused
+                  />
+                </Pressable>
+                <View style={styles.compactCopy}>
+                  <View style={styles.eyebrowRow}>
+                    <Text style={styles.heroEyebrow} numberOfLines={1}>
+                      {indiceTexto} · {grupoMuscular}
+                    </Text>
+                    {Boolean(superserieEtiqueta) && (
+                      <View style={styles.superserieBadge}>
+                        <Ionicons name="link" size={9} color={noir.champagne} />
+                        <Text style={styles.superserieBadgeText}>{superserieEtiqueta}</Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text style={styles.tituloCompactMode} numberOfLines={1}>
+                    {nombreEjercicio}
+                  </Text>
+                  <Text style={styles.heroMeta} numberOfLines={1}>
+                    {meta}
+                  </Text>
+                </View>
+              </View>
+              {renderPills(true)}
+            </>
+          ) : (
+            <>
+              {/* Visor anatómico superior protagonista */}
               <Pressable
                 onPress={() => {
                   vibrarBoton(12);
-                  onReemplazar?.();
+                  setModalTutorialVisible(true);
                 }}
-                style={({ pressed }) => [styles.pillBtn, pressed && styles.pillBtnPressed]}
+                style={({ pressed }) => [
+                  styles.heroVisualWrap,
+                  isCompact && styles.heroVisualWrapCompact,
+                  pressed && { opacity: 0.92, transform: [{ scale: 0.992 }] },
+                ]}
                 accessibilityRole="button"
-                accessibilityLabel="Reemplazar ejercicio"
+                accessibilityLabel="Ver tutorial ampliado del ejercicio"
               >
-                <Ionicons name="swap-horizontal" size={14} color={noir.lavender} />
-                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={styles.pillText}>Reemplazar</Text>
+                <View style={styles.heroVisual}>
+                  <EjercicioGif
+                    uri={gifInfo.gifUrl}
+                    style={styles.heroGif}
+                    contentFit="contain"
+                  />
+                  {Boolean(superserieEtiqueta) && (
+                    <View style={styles.superserieOverlay}>
+                      <Ionicons name="link" size={10} color={noir.champagne} />
+                      <Text style={styles.superserieOverlayText}>
+                        SUPERSERIE {superserieEtiqueta}
+                      </Text>
+                    </View>
+                  )}
+                  <View style={styles.badgeR}>
+                    <Ionicons name="scan-outline" size={13} color={noir.platinum} />
+                  </View>
+                </View>
               </Pressable>
-            )}
 
-            {Boolean(onVerPrevia) && (
-              <Pressable
-                onPress={() => {
-                  vibrarBoton(12);
-                  onVerPrevia?.();
-                }}
-                style={({ pressed }) => [styles.pillBtn, pressed && styles.pillBtnPressed]}
-                accessibilityRole="button"
-                accessibilityLabel="Ver historial y previa del ejercicio"
-              >
-                <Ionicons name="analytics-outline" size={14} color={noir.mint} />
-                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={styles.pillText}>Previa</Text>
-              </Pressable>
-            )}
+              {/* Bloque textual descriptivo */}
+              <View style={styles.heroCopy}>
+                <Text style={styles.heroEyebrow} numberOfLines={1}>
+                  {indiceTexto} · {grupoMuscular}
+                </Text>
+                <Text
+                  style={[styles.titulo, isCompact && styles.tituloCompact]}
+                  numberOfLines={2}
+                >
+                  {nombreEjercicio}
+                </Text>
+                <Text style={styles.heroMeta} numberOfLines={2}>
+                  {meta}
+                </Text>
+              </View>
 
-            {Boolean(onOpciones) && (
-              <Pressable
-                onPress={() => {
-                  vibrarBoton(12);
-                  onOpciones?.();
-                }}
-                style={({ pressed }) => [styles.pillBtn, pressed && styles.pillBtnPressed]}
-                accessibilityRole="button"
-                accessibilityLabel="Opciones del ejercicio"
-              >
-                <Ionicons name="ellipsis-horizontal" size={14} color={noir.platinum} />
-                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={styles.pillText}>Opciones</Text>
-              </Pressable>
-            )}
-          </View>
-        )}
-      </LinearGradient>
+              {renderPills(false)}
+            </>
+          )}
+        </LinearGradient>
+      </GestureDetector>
 
       {/* Modal Desplegable de Tutorial y Técnica Paso a Paso */}
       <Modal
@@ -267,7 +382,9 @@ export default function HeroEjercicioActivo({
       </Modal>
     </View>
   );
-}
+});
+
+export default HeroEjercicioActivo;
 
 const styles = StyleSheet.create({
   container: {
@@ -284,6 +401,71 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.32,
     shadowRadius: 22,
     elevation: 7,
+  },
+  heroCardCompact: {
+    paddingVertical: 10,
+    paddingHorizontal: 11,
+  },
+  compactTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  compactThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: '#05070B',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  compactCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  eyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  superserieBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 5,
+    backgroundColor: 'rgba(255, 209, 102, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 209, 102, 0.34)',
+  },
+  superserieBadgeText: {
+    color: noir.champagne,
+    fontFamily: fuentes.black,
+    fontSize: 8.5,
+  },
+  superserieOverlay: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: 'rgba(25, 19, 7, 0.9)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 209, 102, 0.42)',
+  },
+  superserieOverlayText: {
+    color: noir.champagne,
+    fontFamily: fuentes.black,
+    fontSize: 9,
+    letterSpacing: 0.4,
   },
   heroVisualWrap: {
     width: '100%',
@@ -333,6 +515,7 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     letterSpacing: 0.75,
     textTransform: 'uppercase',
+    flexShrink: 1,
   },
   titulo: {
     color: noir.text,
@@ -346,12 +529,20 @@ const styles = StyleSheet.create({
     fontSize: 19,
     lineHeight: 23,
   },
+  tituloCompactMode: {
+    color: noir.text,
+    fontFamily: fuentes.black,
+    fontSize: 16.5,
+    lineHeight: 20,
+    letterSpacing: -0.3,
+    marginTop: 2,
+  },
   heroMeta: {
     color: noir.muted,
     fontFamily: fuentes.medium,
     fontSize: 9.5,
     lineHeight: 13,
-    marginTop: 5,
+    marginTop: 3,
   },
   pillsRow: {
     flexDirection: 'row',
@@ -360,6 +551,10 @@ const styles = StyleSheet.create({
     gap: 7,
     marginTop: 14,
     width: '100%',
+  },
+  pillsRowCompact: {
+    marginTop: 10,
+    gap: 6,
   },
   pillBtn: {
     flexGrow: 1,
@@ -375,6 +570,21 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.09)',
     paddingVertical: 8,
     paddingHorizontal: 7,
+    borderRadius: 11,
+  },
+  pillBtnCompact: {
+    minHeight: 32,
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+  },
+  pillIconOnly: {
+    width: 34,
+    minHeight: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
     borderRadius: 11,
   },
   pillBtnPressed: {

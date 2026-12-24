@@ -27,6 +27,7 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
+  withSequence,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
@@ -45,6 +46,7 @@ interface EjercicioCarruselItem {
   totalSeries: number;
   seriesCompletadas: number;
   origenSesion?: 'rutina' | 'solo_hoy';
+  superserieEtiqueta?: string | null;
 }
 
 interface Props {
@@ -856,6 +858,8 @@ function CarouselEjercicioCard({
 }: CardProps) {
   const desplazamientoAnimado = useSharedValue(0);
   const escalaActiva = useSharedValue(activo ? 1 : 0.97);
+  const pulsoCompletado = useSharedValue(1);
+  const estabaCompletadoRef = useRef(item.completado);
 
   useLayoutEffect(() => {
     if (!arrastrando) {
@@ -876,10 +880,20 @@ function CarouselEjercicioCard({
     });
   }, [activo, escalaActiva]);
 
+  useEffect(() => {
+    if (item.completado && !estabaCompletadoRef.current) {
+      pulsoCompletado.value = withSequence(
+        withTiming(1.06, { duration: 130 }),
+        withTiming(1, { duration: 180 })
+      );
+    }
+    estabaCompletadoRef.current = item.completado;
+  }, [item.completado, pulsoCompletado]);
+
   const estiloAnimado = useAnimatedStyle(() => ({
     transform: [
       { translateX: desplazamientoAnimado.value },
-      { scale: escalaActiva.value },
+      { scale: escalaActiva.value * pulsoCompletado.value },
     ],
   }));
 
@@ -997,13 +1011,21 @@ function CarouselEjercicioContenido({
       </View>
 
       <View style={styles.cardBody}>
-        <Text
-          numberOfLines={activo ? 2 : 1}
-          selectable={false}
-          style={[styles.cardName, activo ? styles.cardNameActive : styles.cardNameInactive]}
-        >
-          {nombreVisible}
-        </Text>
+        <View style={styles.cardTitleRow}>
+          {Boolean(item.superserieEtiqueta) && (
+            <View style={styles.superserieTag}>
+              <Ionicons name="link-outline" size={7} color={noir.champagne} />
+              <Text style={styles.superserieTagText}>{item.superserieEtiqueta}</Text>
+            </View>
+          )}
+          <Text
+            numberOfLines={activo ? 2 : 1}
+            selectable={false}
+            style={[styles.cardName, activo ? styles.cardNameActive : styles.cardNameInactive, { flex: 1 }]}
+          >
+            {nombreVisible}
+          </Text>
+        </View>
 
         <View style={styles.cardFooter}>
           <View style={[styles.cardTrack, activo && styles.cardTrackActive]}>
@@ -1215,6 +1237,27 @@ const styles = StyleSheet.create({
     height: '100%',
     justifyContent: 'space-between',
     paddingVertical: 1,
+  },
+  cardTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  superserieTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 1.5,
+    paddingHorizontal: 3,
+    paddingVertical: 0.5,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255, 209, 102, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 209, 102, 0.36)',
+  },
+  superserieTagText: {
+    color: noir.champagne,
+    fontFamily: fuentes.black,
+    fontSize: 6.5,
   },
   cardName: {
     fontFamily: fuentes.bold,
