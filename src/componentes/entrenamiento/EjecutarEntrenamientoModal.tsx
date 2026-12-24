@@ -43,6 +43,7 @@ import BarraDescansoFlotante from './BarraDescansoFlotante';
 import LobbyPreEntrenamiento from './LobbyPreEntrenamiento';
 import TarjetaNotaEjercicio from './TarjetaNotaEjercicio';
 import SheetsEntrenamiento from './SheetsEntrenamiento';
+import ReordenarEjerciciosSheet from './ReordenarEjerciciosSheet';
 import type {
   ConfirmacionPermanenteData,
   DropItemEjecucion,
@@ -799,6 +800,7 @@ export default function EjecutarEntrenamientoModal({
   const [estadoDescanso, setEstadoDescanso] = useState<EstadoDescanso | null>(null);
   const [resumenVisible, setResumenVisible] = useState(false);
   const [carruselArrastrando, setCarruselArrastrando] = useState(false);
+  const [reordenarVisible, setReordenarVisible] = useState(false);
   const [claveSincronizada, setClaveSincronizada] = useState('');
 
   // Máquina de estados única para bottom sheets y diálogos (sin setTimeout encadenados)
@@ -863,6 +865,7 @@ export default function EjecutarEntrenamientoModal({
       setEjercicioActivoIndex(0);
       setFocusTeclado(null);
       setSheetActivo(null);
+      setReordenarVisible(false);
       setSelectorIntercambio(null);
       setPreviaEjercicio(null);
       setConfiguracionCargaModal(null);
@@ -883,6 +886,7 @@ export default function EjecutarEntrenamientoModal({
       setEstadoDescanso(null);
       setFocusTeclado(null);
       setSheetActivo(null);
+      setReordenarVisible(false);
       setSelectorIntercambio(null);
       setPreviaEjercicio(null);
       setConfiguracionCargaModal(null);
@@ -1897,6 +1901,43 @@ export default function EjecutarEntrenamientoModal({
         guardarDraftAuto(restaurado, notasSesion, indiceRestaurado, true);
         programarPersistenciaEstructuraDia(restaurado);
       });
+    }
+  };
+
+  const aplicarOrdenLista = (idsOrdenados: string[], guardarEnRutina: boolean) => {
+    if (esModoResumen || !registro) return;
+    const actuales =
+      ejerciciosStateActualRef.current.length > 0
+        ? ejerciciosStateActualRef.current
+        : ejerciciosState;
+    const mapa = new Map(actuales.map((ej) => [ej.id, ej]));
+    const reordenado = idsOrdenados
+      .map((id) => mapa.get(id))
+      .filter((ej): ej is EjercicioState => Boolean(ej))
+      .map((ej, idx) => ({ ...ej, ordenSesion: idx + 1 }));
+
+    if (reordenado.length !== actuales.length) return;
+    const idActivo = actuales[limitarIndiceEjercicio(ejercicioActivoIndexRef.current, actuales.length)]?.id;
+    ejerciciosStateActualRef.current = reordenado;
+    setEjerciciosState(reordenado);
+    const nuevoIndice = idActivo
+      ? Math.max(0, reordenado.findIndex((ej) => ej.id === idActivo))
+      : 0;
+    fijarIndiceActivo(nuevoIndice, reordenado.length);
+    setFocusTeclado(null);
+    guardarDraftAuto(reordenado, notasSesion, nuevoIndice, true);
+    programarPersistenciaEstructuraDia(reordenado);
+
+    if (guardarEnRutina && registro.rutina_id) {
+      void guardarOrdenPermanente(reordenado);
+    } else if (registro.rutina_id) {
+      mostrarSnackbar(
+        'Orden cambiado solo para hoy',
+        () => void guardarOrdenPermanente(reordenado),
+        'Guardar en la rutina'
+      );
+    } else {
+      mostrarSnackbar('Orden de la sesión actualizado');
     }
   };
 
@@ -3693,6 +3734,14 @@ export default function EjecutarEntrenamientoModal({
                         activoIndex={indexValido}
                         onSelectEjercicio={seleccionarEjercicioActivo}
                         onReordenar={moverEjercicio}
+                        onAbrirReordenarLista={
+                          !esModoResumen && ejerciciosState.length > 1
+                            ? () => {
+                                setFocusTeclado(null);
+                                setReordenarVisible(true);
+                              }
+                            : undefined
+                        }
                         onDragStart={() => setFocusTeclado(null)}
                         onDragStateChange={setCarruselArrastrando}
                         deshabilitado={esModoResumen}
@@ -4153,11 +4202,28 @@ export default function EjecutarEntrenamientoModal({
             if (ej) guardarPreferenciaParcialEjercicio(ej, { descansoSegundos: seg });
           }}
           onToggleCompactoHero={toggleCompactoHero}
+          onAbrirReordenarLista={
+            !esModoResumen && ejerciciosState.length > 1
+              ? () => {
+                  setFocusTeclado(null);
+                  setReordenarVisible(true);
+                }
+              : undefined
+          }
           onConfirmarPermanente={consolidarCambioPermanente}
           onConfirmarEliminar={(data) => quitarEjercicioYGuardar(data.ejIdx)}
           onConfirmarDuplicado={(data) => {
             void agregarEjercicioASesion(data.nombre, data.modo, data.posicion, true);
           }}
+        />
+
+        <ReordenarEjerciciosSheet
+          visible={reordenarVisible}
+          ejercicios={ejerciciosState}
+          etiquetasSuperserie={etiquetasSuperserie}
+          tieneRutina={Boolean(registro.rutina_id)}
+          onClose={() => setReordenarVisible(false)}
+          onAplicarOrden={aplicarOrdenLista}
         />
 
         {selectorIntercambio && (

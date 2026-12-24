@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/immutability */
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -24,7 +25,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
-  Easing,
+  FadeInDown,
+  FadeOutUp,
+  SharedValue,
   useAnimatedStyle,
   useSharedValue,
   withSequence,
@@ -33,7 +36,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { fuentes, noir } from '../../constantes/colores';
-import { vibrarBoton } from '../../utilidades/hapticos';
+import { vibrarBoton, vibrarExito, vibrarTecla } from '../../utilidades/hapticos';
 import { obtenerGifEjercicio } from '../../servicios/ejerciciosGifs';
 import { parsearEjercicioInfo } from '../../utilidades/ejercicios';
 import { useLayout } from '../../hooks/useLayout';
@@ -55,6 +58,8 @@ interface Props {
   onSelectEjercicio: (index: number) => void;
   /** Cambia el orden de los ejercicios durante la sesión en vivo. */
   onReordenar?: (desde: number, hasta: number) => void;
+  /** Abre el modal dedicado de reordenamiento vertical de toda la rutina. */
+  onAbrirReordenarLista?: () => void;
   /** Se dispara al comenzar a arrastrar una tarjeta (útil para cerrar el teclado). */
   onDragStart?: () => void;
   /** Notifica cuando inicia o termina el arrastre (para bloquear scroll vertical padre). */
@@ -68,14 +73,26 @@ interface Props {
 const CARD_GAP = 6;
 const CARD_PADDING = 2;
 const ADD_BUTTON_WIDTH = 68;
-const LONG_PRESS_MS = 270;
-const DRAG_SCALE = 1.05;
-const SNAP_MS = 180;
-const AUTO_SCROLL_INTERVAL_MS = 36;
-const AUTO_SCROLL_STEP = 14;
-const EDGE_THRESHOLD = 28;
-const SHIFT_MS = 150;
+const LONG_PRESS_MS = 200;
+const DRAG_SCALE = 1.07;
+const DRAG_LIFT_Y = -7;
+const EDGE_THRESHOLD = 46;
+const AUTO_SCROLL_MAX_PX_FRAME = 10;
 const SLOT_HYSTERESIS = 6;
+const RUBBER_BAND_MAX = 18;
+
+const SPRING_SHIFT = {
+  damping: 22,
+  stiffness: 310,
+  mass: 0.6,
+};
+
+const SPRING_DROP = {
+  damping: 24,
+  stiffness: 360,
+  mass: 0.55,
+  overshootClamping: true,
+};
 
 const WEB_NO_CALLOUT_STYLE: ViewStyle | undefined =
   Platform.OS === 'web'
@@ -86,10 +103,27 @@ const WEB_NO_CALLOUT_STYLE: ViewStyle | undefined =
       } as unknown as ViewStyle)
     : undefined;
 
+function clampWorklet(val: number, min: number, max: number): number {
+  'worklet';
+  return Math.min(max, Math.max(min, val));
+}
+
+function aplicarRubberBand(val: number, min: number, max: number): number {
+  'worklet';
+  if (val < min) {
+    const exceso = min - val;
+    return min - (exceso * RUBBER_BAND_MAX) / (exceso + RUBBER_BAND_MAX);
+  }
+  if (val > max) {
+    const exceso = val - max;
+    return max + (exceso * RUBBER_BAND_MAX) / (exceso + RUBBER_BAND_MAX);
+  }
+  return val;
+}
+
 /**
  * Índice de la tarjeta que contiene una coordenada horizontal del contenido.
- * Si cae fuera de las tarjetas (por ejemplo sobre el botón `+ Añadir`),
- * devuelve `-1` para no iniciar un arrastre accidental.
+ * Si cae fuera de las tarjetas (por ejemplo sobre `+ Añadir`), devuelve `-1`.
  */
 function indiceEnPosicion(
   x: number,
@@ -98,7 +132,6 @@ function indiceEnPosicion(
 ): number {
   'worklet';
   if (offsets.length === 0) return -1;
-
   for (let i = 0; i < offsets.length; i += 1) {
     if (
       x >= offsets[i] - CARD_GAP / 2 &&
@@ -107,7 +140,6 @@ function indiceEnPosicion(
       return i;
     }
   }
-
   return -1;
 }
 
@@ -143,9 +175,8 @@ function calcularDesplazamientoSoltar(
 }
 
 /**
- * Calcula la posición de destino comparando el borde izquierdo actual de la
- * tarjeta arrastrada con la posición exacta de cada hueco válido (`slotLeft`).
- * Maneja de forma simétrica tarjetas activas más anchas e inactivas más estrechas.
+ * Calcula el destino comparando el borde izquierdo actual del clon con cada
+ * hueco válido (`slotLeft`), con histéresis para evitar saltos nerviosos.
  */
 function calcularIndiceDestino(
   from: number,
@@ -183,18 +214,20 @@ function calcularIndiceDestino(
 }
 
 /**
- * Filmstrip horizontal de ejercicios con soporte para reordenar arrastrando
- * y soltando.
- *
- * Manteniendo pulsada cualquier tarjeta (~270 ms) entra en modo arrastre: la
- * tarjeta se eleva y sigue al dedo, las demás se apartan suavemente y la tira
- * hace auto-scroll al acercarse a los bordes.
+ * Filmstrip horizontal de ejercicios con drag-and-drop en hilo UI:
+ * - Física spring + elevación + inclinación sutil por velocidad
+ * - Vecinas desplazadas en hilo UI sin latencia JS ni parpadeo al soltar
+ * - Indicador luminoso de hueco destino (`#02`)
+ * - Auto-scroll cuadrático a 60 fps por proximidad a bordes con glow lateral
+ * - Hápticos diferenciados al levantar, cruzar hueco y fijar
+ * - Acceso rápido al modal vertical de reordenamiento (`swap-vertical-outline`)
  */
 export default function CarruselEjerciciosEncabezado({
   ejercicios,
   activoIndex,
   onSelectEjercicio,
   onReordenar,
+  onAbrirReordenarLista,
   onDragStart,
   onDragStateChange,
   onAddEjercicio,
@@ -212,10 +245,6 @@ export default function CarruselEjerciciosEncabezado({
   const [dragOrigin, setDragOrigin] = useState<{
     left: number;
     width: number;
-  } | null>(null);
-  const [reordenPendiente, setReordenPendiente] = useState<{
-    from: number;
-    to: number;
   } | null>(null);
   const [suppressPressUntil, setSuppressPressUntil] = useState(0);
 
@@ -246,19 +275,6 @@ export default function CarruselEjerciciosEncabezado({
     [onDragStateChange]
   );
 
-  useEffect(() => {
-    if (!reordenPendiente) return;
-    const { from, to } = reordenPendiente;
-    const timeout = setTimeout(() => {
-      setDraggingId(null);
-      setDragTarget(null);
-      setDragOrigin(null);
-      setReordenPendiente(null);
-      onReordenar?.(from, to);
-    }, 0);
-    return () => clearTimeout(timeout);
-  }, [onReordenar, reordenPendiente]);
-
   const total = ejercicios.length;
   const safeIndex = Math.min(Math.max(activoIndex, 0), Math.max(total - 1, 0));
 
@@ -279,7 +295,6 @@ export default function CarruselEjerciciosEncabezado({
     [inactiveWidth, widths]
   );
 
-  // Offsets acumulados dentro del ScrollView (sin incluir CARD_PADDING).
   const offsets = useMemo(() => {
     const result: number[] = [];
     let x = 0;
@@ -295,46 +310,57 @@ export default function CarruselEjerciciosEncabezado({
       ? offsets[total - 1] + widths[total - 1] + CARD_PADDING * 2
       : 0;
   const contenidoTotal =
-    tarjetasTotalWidth + (onAddEjercicio && total > 0 ? CARD_GAP + ADD_BUTTON_WIDTH : 0);
+    tarjetasTotalWidth +
+    (onAddEjercicio && total > 0 ? CARD_GAP + ADD_BUTTON_WIDTH : 0);
 
   const draggingIndex = useMemo(() => {
     if (!draggingId) return -1;
     return ejercicios.findIndex((item) => item.id === draggingId);
   }, [draggingId, ejercicios]);
 
-  const anchoDesplazamiento =
-    draggingIndex >= 0 ? (widths[draggingIndex] ?? 0) + CARD_GAP : 0;
-
   const ejercicioArrastrado =
     draggingIndex >= 0 ? ejercicios[draggingIndex] : null;
+  const nombreArrastradoLimpio = ejercicioArrastrado
+    ? parsearEjercicioInfo({ nombre: ejercicioArrastrado.nombre }).nombreLimpio ||
+      ejercicioArrastrado.nombre
+    : '';
 
-  // ── Shared values con el hilo UI ──────────────────────────────────────────
+  // ── Shared values 100% en hilo UI ─────────────────────────────────────────
   const dragScreenX = useSharedValue(0);
+  const dragLiftY = useSharedValue(0);
+  const dragScale = useSharedValue(1);
+  const dragTiltDeg = useSharedValue(0);
   const dragActiveSV = useSharedValue(false);
   const dragFromSV = useSharedValue(-1);
   const dragToSV = useSharedValue(-1);
+  const dragShiftWidthSV = useSharedValue(0);
+  const dragSlotX = useSharedValue(0);
   const dragOffsetInicioSV = useSharedValue(0);
   const lastTranslationSV = useSharedValue(0);
   const scrollOffsetSV = useSharedValue(0);
-  const edgeDirSV = useSharedValue(0);
+  const edgeSpeedSV = useSharedValue(0);
   const offsetsSV = useSharedValue<number[]>([]);
   const widthsSV = useSharedValue<number[]>([]);
   const idsSV = useSharedValue<string[]>([]);
   const scrollWrapXSV = useSharedValue(0);
   const viewportSV = useSharedValue(0);
+  const maxContentSV = useSharedValue(0);
 
   useEffect(() => {
     offsetsSV.value = offsets;
     widthsSV.value = widths;
     idsSV.value = ejercicios.map((item) => item.id);
     scrollWrapXSV.value = scrollWrapLayout.x;
+    maxContentSV.value = tarjetasTotalWidth;
   }, [
     ejercicios,
     idsSV,
+    maxContentSV,
     offsets,
     offsetsSV,
     scrollWrapLayout.x,
     scrollWrapXSV,
+    tarjetasTotalWidth,
     widths,
     widthsSV,
   ]);
@@ -343,8 +369,34 @@ export default function CarruselEjerciciosEncabezado({
     viewportSV.value = viewportWidth;
   }, [viewportSV, viewportWidth]);
 
-  // Centra la tarjeta activa al cambiar de ejercicio o tamaño de lista,
-  // evitando saltos bruscos si únicamente se reordenó otra tarjeta.
+  // Reinicia los shared values de arrastre en el mismo frame en que React
+  // commits el nuevo orden para eliminar cualquier flash de 1 frame al soltar.
+  useLayoutEffect(() => {
+    if (!draggingId) {
+      dragActiveSV.value = false;
+      dragFromSV.value = -1;
+      dragToSV.value = -1;
+      dragShiftWidthSV.value = 0;
+      edgeSpeedSV.value = 0;
+      dragScreenX.value = 0;
+      dragLiftY.value = 0;
+      dragScale.value = 1;
+      dragTiltDeg.value = 0;
+    }
+  }, [
+    draggingId,
+    dragActiveSV,
+    dragFromSV,
+    dragLiftY,
+    dragScale,
+    dragScreenX,
+    dragShiftWidthSV,
+    dragTiltDeg,
+    dragToSV,
+    edgeSpeedSV,
+  ]);
+
+  // Centra la tarjeta activa al cambiar de ejercicio o tamaño de lista.
   const prevActivoIdRef = useRef<string | null>(null);
   const prevTotalRef = useRef(0);
   const hasCenteredRef = useRef(false);
@@ -408,24 +460,36 @@ export default function CarruselEjerciciosEncabezado({
       setDraggingId(id);
       setDragTarget(from);
       setDragOrigin({ left, width });
-      vibrarBoton(18);
+      vibrarBoton(16);
     },
     []
   );
 
-  const finalizarEstado = useCallback((from: number, to: number) => {
-    setSuppressPressUntil(Date.now() + 450);
-    if (from !== to) {
-      setReordenPendiente({ from, to });
-    } else {
+  const notificarCruce = useCallback((destino: number) => {
+    setDragTarget(destino);
+    vibrarTecla();
+  }, []);
+
+  const finalizarEstado = useCallback(
+    (from: number, to: number) => {
+      setSuppressPressUntil(Date.now() + 450);
+      if (from !== to) {
+        vibrarExito();
+        onReordenar?.(from, to);
+      } else {
+        vibrarTecla();
+      }
+      // React 19 agrupa estos updates en un solo commit junto con el reordenado.
       setDraggingId(null);
       setDragTarget(null);
       setDragOrigin(null);
-    }
-  }, []);
+    },
+    [onReordenar]
+  );
 
   const cancelarEstado = useCallback(() => {
     setSuppressPressUntil(Date.now() + 450);
+    vibrarTecla();
     setDraggingId(null);
     setDragTarget(null);
     setDragOrigin(null);
@@ -434,7 +498,7 @@ export default function CarruselEjerciciosEncabezado({
   const puedeReordenar =
     !deshabilitado && total > 1 && Boolean(onReordenar);
 
-  // ── Gesto de arrastre ─────────────────────────────────────────────────────
+  // ── Gesto de arrastre horizontal con física 100% en hilo UI ──────────────
   const gestoArrastre = useMemo(
     () =>
       Gesture.Pan()
@@ -454,31 +518,62 @@ export default function CarruselEjerciciosEncabezado({
           const id = idsSV.value[from];
           if (!id) return;
 
+          const width = widthsSV.value[from];
           const left =
             scrollWrapXSV.value +
             CARD_PADDING +
             offsetsSV.value[from] -
             offset;
-          const width = widthsSV.value[from];
 
           dragFromSV.value = from;
           dragToSV.value = from;
+          dragShiftWidthSV.value = width + CARD_GAP;
+          dragSlotX.value = offsetsSV.value[from];
           dragActiveSV.value = true;
           dragScreenX.value = 0;
           lastTranslationSV.value = 0;
           dragOffsetInicioSV.value = offset;
-          edgeDirSV.value = 0;
+          edgeSpeedSV.value = 0;
+
+          dragLiftY.value = withSpring(DRAG_LIFT_Y, {
+            damping: 18,
+            stiffness: 320,
+            mass: 0.5,
+          });
+          dragScale.value = withSpring(DRAG_SCALE, {
+            damping: 16,
+            stiffness: 300,
+            mass: 0.5,
+          });
+          dragTiltDeg.value = 0;
+
           scheduleOnRN(activarArrastre, id, from, left, width);
         })
         .onUpdate((event) => {
           if (!dragActiveSV.value || dragFromSV.value < 0) return;
           const from = dragFromSV.value;
+          const fromOffset = offsetsSV.value[from];
+          const fromWidth = widthsSV.value[from];
+
+          // Clamp elástico (rubber-band) respecto al área visible del carrusel
+          const inicioVis = fromOffset - dragOffsetInicioSV.value;
+          const minTx = -inicioVis;
+          const maxTx = Math.max(minTx, viewportSV.value - fromWidth - inicioVis);
+          const clampedTx = aplicarRubberBand(event.translationX, minTx, maxTx);
+
+          dragScreenX.value = clampedTx;
+          lastTranslationSV.value = clampedTx;
+
+          // Seguimiento vertical sutil y amortiguado para sensación física de agarre
+          dragLiftY.value = DRAG_LIFT_Y + clampWorklet(event.translationY * 0.14, -10, 6);
+
+          // Inclinación sutil dependiente de la velocidad horizontal
+          const targetTilt = clampWorklet(event.velocityX / 450, -3, 3);
+          dragTiltDeg.value = withTiming(targetTilt, { duration: 90 });
+
           const desplazamientoScroll =
             scrollOffsetSV.value - dragOffsetInicioSV.value;
-          const dx = event.translationX + desplazamientoScroll;
-
-          dragScreenX.value = event.translationX;
-          lastTranslationSV.value = event.translationX;
+          const dx = clampedTx + desplazamientoScroll;
 
           const destino = calcularIndiceDestino(
             from,
@@ -489,20 +584,34 @@ export default function CarruselEjerciciosEncabezado({
           );
           if (destino !== dragToSV.value) {
             dragToSV.value = destino;
-            scheduleOnRN(setDragTarget, destino);
+            const slotOffset =
+              fromOffset +
+              calcularDesplazamientoSoltar(
+                from,
+                destino,
+                offsetsSV.value,
+                widthsSV.value
+              );
+            dragSlotX.value = withSpring(slotOffset, SPRING_SHIFT);
+            scheduleOnRN(notificarCruce, destino);
           }
 
-          const izquierda =
-            offsetsSV.value[from] -
-            dragOffsetInicioSV.value +
-            event.translationX;
-          const derecha = izquierda + widthsSV.value[from];
-          edgeDirSV.value =
-            izquierda < EDGE_THRESHOLD
-              ? -1
-              : derecha > viewportSV.value - EDGE_THRESHOLD
-              ? 1
-              : 0;
+          // Velocidad cuadrática continua de auto-scroll en bordes
+          const izquierda = inicioVis + clampedTx;
+          const derecha = izquierda + fromWidth;
+          if (izquierda < EDGE_THRESHOLD) {
+            const p = clampWorklet((EDGE_THRESHOLD - izquierda) / EDGE_THRESHOLD, 0, 1);
+            edgeSpeedSV.value = -(p * p);
+          } else if (derecha > viewportSV.value - EDGE_THRESHOLD) {
+            const p = clampWorklet(
+              (derecha - (viewportSV.value - EDGE_THRESHOLD)) / EDGE_THRESHOLD,
+              0,
+              1
+            );
+            edgeSpeedSV.value = p * p;
+          } else {
+            edgeSpeedSV.value = 0;
+          }
         })
         .onEnd(() => {
           if (!dragActiveSV.value || dragFromSV.value < 0) return;
@@ -518,24 +627,20 @@ export default function CarruselEjerciciosEncabezado({
             scrollOffsetSV.value - dragOffsetInicioSV.value;
           const targetScreenX = dxSoltar - desplazamientoScroll;
 
-          edgeDirSV.value = 0;
+          edgeSpeedSV.value = 0;
+          dragLiftY.value = withSpring(0, SPRING_DROP);
+          dragScale.value = withSpring(1, SPRING_DROP);
+          dragTiltDeg.value = withSpring(0, SPRING_DROP);
 
           if (Math.abs(targetScreenX - dragScreenX.value) < 0.5) {
-            dragActiveSV.value = false;
-            dragFromSV.value = -1;
-            dragToSV.value = -1;
             scheduleOnRN(finalizarEstado, from, to);
             return;
           }
 
-          dragScreenX.value = withTiming(
+          dragScreenX.value = withSpring(
             targetScreenX,
-            { duration: SNAP_MS, easing: Easing.out(Easing.cubic) },
+            SPRING_DROP,
             (terminado) => {
-              dragActiveSV.value = false;
-              dragFromSV.value = -1;
-              dragToSV.value = -1;
-              edgeDirSV.value = 0;
               if (terminado) {
                 scheduleOnRN(finalizarEstado, from, to);
               } else {
@@ -546,27 +651,31 @@ export default function CarruselEjerciciosEncabezado({
         })
         .onFinalize((_event, success) => {
           if (success) return;
-          const estabaActivo = dragActiveSV.value;
-          dragActiveSV.value = false;
-          dragFromSV.value = -1;
-          dragToSV.value = -1;
-          edgeDirSV.value = 0;
-          if (estabaActivo) {
-            scheduleOnRN(cancelarEstado);
-          }
+          if (!dragActiveSV.value) return;
+          edgeSpeedSV.value = 0;
+          dragLiftY.value = withSpring(0, SPRING_DROP);
+          dragScale.value = withSpring(1, SPRING_DROP);
+          dragTiltDeg.value = withSpring(0, SPRING_DROP);
+          scheduleOnRN(cancelarEstado);
         }),
     [
       activarArrastre,
       cancelarEstado,
       dragActiveSV,
       dragFromSV,
+      dragLiftY,
       dragOffsetInicioSV,
+      dragScale,
       dragScreenX,
+      dragShiftWidthSV,
+      dragSlotX,
+      dragTiltDeg,
       dragToSV,
-      edgeDirSV,
+      edgeSpeedSV,
       finalizarEstado,
       idsSV,
       lastTranslationSV,
+      notificarCruce,
       offsetsSV,
       puedeReordenar,
       scrollOffsetSV,
@@ -576,8 +685,7 @@ export default function CarruselEjerciciosEncabezado({
     ]
   );
 
-  // Mantiene el destino actualizado si el auto-scroll desplaza el carrusel
-  // aunque el usuario mantenga el dedo quieto cerca de un borde.
+  // Mantiene el destino y el hueco sincronizados durante auto-scroll.
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const x = event.nativeEvent.contentOffset.x;
     scrollOffsetSV.value = x;
@@ -596,45 +704,56 @@ export default function CarruselEjerciciosEncabezado({
     );
     if (destino !== dragToSV.value) {
       dragToSV.value = destino;
-      setDragTarget(destino);
+      const slotOffset =
+        offsets[from] +
+        calcularDesplazamientoSoltar(from, destino, offsets, widths);
+      dragSlotX.value = withSpring(slotOffset, SPRING_SHIFT);
+      notificarCruce(destino);
     }
   };
 
-  // Auto-scroll continuo mientras la tarjeta arrastrada se acerca a un borde.
+  // Auto-scroll continuo a 60 fps usando requestAnimationFrame.
   useEffect(() => {
     if (!draggingId) return;
-    const interval = setInterval(() => {
-      const dir = edgeDirSV.value;
-      if (!dir) return;
-
-      const maxBase = Math.max(0, tarjetasTotalWidth - viewportWidth);
-      const maxScroll = Math.max(maxBase, scrollOffsetRef.current);
-      const actual = scrollOffsetRef.current;
-      const siguiente = Math.min(
-        dir > 0 ? maxBase : maxScroll,
-        Math.max(0, actual + dir * AUTO_SCROLL_STEP)
-      );
-      if (Math.abs(siguiente - actual) > 0.5) {
-        scrollRef.current?.scrollTo({ x: siguiente, animated: false });
+    let frameId = 0;
+    const paso = () => {
+      const speed = edgeSpeedSV.value;
+      if (Math.abs(speed) > 0.01) {
+        const maxBase = Math.max(0, tarjetasTotalWidth - viewportWidth);
+        const actual = scrollOffsetRef.current;
+        const delta = speed * AUTO_SCROLL_MAX_PX_FRAME;
+        const siguiente = Math.min(
+          maxBase,
+          Math.max(0, actual + delta)
+        );
+        if (Math.abs(siguiente - actual) > 0.25) {
+          scrollOffsetRef.current = siguiente;
+          scrollOffsetSV.value = siguiente;
+          scrollRef.current?.scrollTo({ x: siguiente, animated: false });
+        }
       }
-    }, AUTO_SCROLL_INTERVAL_MS);
+      frameId = requestAnimationFrame(paso);
+    };
+    frameId = requestAnimationFrame(paso);
+    return () => cancelAnimationFrame(frameId);
+  }, [contenidoTotal, draggingId, edgeSpeedSV, scrollOffsetSV, tarjetasTotalWidth, viewportWidth]);
 
-    return () => clearInterval(interval);
-  }, [contenidoTotal, draggingId, edgeDirSV, tarjetasTotalWidth, viewportWidth]);
-
-  const irA = (index: number) => {
-    if (Date.now() < suppressPressUntil) return;
-    if (draggingId) return;
-    if (index < 0 || index >= total || index === safeIndex) return;
-    vibrarBoton();
-    onSelectEjercicio(index);
-  };
+  const irA = useCallback(
+    (index: number) => {
+      if (Date.now() < suppressPressUntil) return;
+      if (draggingId) return;
+      if (index < 0 || index >= total || index === safeIndex) return;
+      vibrarBoton();
+      onSelectEjercicio(index);
+    },
+    [draggingId, onSelectEjercicio, safeIndex, suppressPressUntil, total]
+  );
 
   const moverConAccesibilidad = useCallback(
     (desde: number, hasta: number) => {
       if (deshabilitado || desde === hasta) return;
       if (hasta < 0 || hasta >= total) return;
-      vibrarBoton();
+      vibrarExito();
       onReordenar?.(desde, hasta);
     },
     [deshabilitado, onReordenar, total]
@@ -643,8 +762,22 @@ export default function CarruselEjerciciosEncabezado({
   const estiloClone = useAnimatedStyle(() => ({
     transform: [
       { translateX: dragScreenX.value },
-      { scale: DRAG_SCALE },
+      { translateY: dragLiftY.value },
+      { scale: dragScale.value },
+      { rotateZ: `${dragTiltDeg.value}deg` },
     ],
+  }));
+
+  const estiloSlot = useAnimatedStyle(() => ({
+    transform: [{ translateX: dragSlotX.value }],
+  }));
+
+  const estiloGlowIzq = useAnimatedStyle(() => ({
+    opacity: edgeSpeedSV.value < -0.05 ? Math.min(1, -edgeSpeedSV.value * 1.4) : 0,
+  }));
+
+  const estiloGlowDer = useAnimatedStyle(() => ({
+    opacity: edgeSpeedSV.value > 0.05 ? Math.min(1, edgeSpeedSV.value * 1.4) : 0,
   }));
 
   const handleViewportLayout = (event: LayoutChangeEvent) => {
@@ -660,17 +793,41 @@ export default function CarruselEjerciciosEncabezado({
     }
   };
 
+  const posicionOrigenVisual = draggingIndex >= 0 ? draggingIndex + 1 : 0;
   const posicionDestinoVisual = (dragTarget ?? draggingIndex) + 1;
+  const cambioPosicion =
+    draggingIndex >= 0 && dragTarget !== null && dragTarget !== draggingIndex;
 
   return (
     <View style={[styles.outerContainer, style]}>
       {Boolean(draggingId) && (
-        <View style={styles.dragStatusRow}>
-          <View style={styles.dragDot} />
-          <Text style={styles.dragStatusText} numberOfLines={1}>
-            Reordenando · posición {posicionDestinoVisual} de {total} · suelta para fijar
+        <Animated.View
+          entering={FadeInDown.duration(140)}
+          exiting={FadeOutUp.duration(120)}
+          style={styles.dragStatusRow}
+        >
+          <View style={[styles.dragDot, cambioPosicion && styles.dragDotMoved]} />
+          <Text style={styles.dragStatusName} numberOfLines={1}>
+            {nombreArrastradoLimpio}
           </Text>
-        </View>
+          <View
+            style={[
+              styles.dragMovePill,
+              cambioPosicion && styles.dragMovePillActive,
+            ]}
+          >
+            <Text
+              style={[
+                styles.dragMovePillText,
+                cambioPosicion && styles.dragMovePillTextActive,
+              ]}
+            >
+              {cambioPosicion
+                ? `#${posicionOrigenVisual} → #${posicionDestinoVisual}`
+                : `Posición #${posicionDestinoVisual}`}
+            </Text>
+          </View>
+        </Animated.View>
       )}
 
       <View style={styles.filmstripRow}>
@@ -708,7 +865,9 @@ export default function CarruselEjerciciosEncabezado({
             {total === 0 ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Text style={styles.emptyText}>Sin ejercicios</Text>
-                {onAddEjercicio && <BotonAnadirEjercicio onPress={onAddEjercicio} height={cardHeight} />}
+                {onAddEjercicio && (
+                  <BotonAnadirEjercicio onPress={onAddEjercicio} height={cardHeight} />
+                )}
               </View>
             ) : (
               <ScrollView
@@ -721,48 +880,49 @@ export default function CarruselEjerciciosEncabezado({
                 scrollEventThrottle={16}
                 contentContainerStyle={styles.scrollContent}
               >
-                {ejercicios.map((ejercicio, index) => {
-                  let desplazamiento = 0;
-                  if (
-                    draggingIndex >= 0 &&
-                    dragTarget !== null &&
-                    dragTarget !== draggingIndex
-                  ) {
-                    if (
-                      dragTarget > draggingIndex &&
-                      index > draggingIndex &&
-                      index <= dragTarget
-                    ) {
-                      desplazamiento = -anchoDesplazamiento;
-                    } else if (
-                      dragTarget < draggingIndex &&
-                      index >= dragTarget &&
-                      index < draggingIndex
-                    ) {
-                      desplazamiento = anchoDesplazamiento;
-                    }
-                  }
+                {/* Indicador luminoso animado del hueco destino */}
+                {ejercicioArrastrado && dragOrigin && (
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[
+                      styles.dropPlaceholder,
+                      {
+                        left: CARD_PADDING,
+                        top: CARD_PADDING,
+                        width: dragOrigin.width,
+                        height: cardHeight,
+                      },
+                      estiloSlot,
+                    ]}
+                  >
+                    <Text style={styles.dropPlaceholderText}>
+                      #{String(posicionDestinoVisual).padStart(2, '0')}
+                    </Text>
+                  </Animated.View>
+                )}
 
-                  return (
-                    <CarouselEjercicioCard
-                      key={ejercicio.id || `${ejercicio.nombre}-${index}`}
-                      item={ejercicio}
-                      index={index}
-                      total={total}
-                      activo={index === safeIndex}
-                      width={cardWidthFor(index)}
-                      height={cardHeight}
-                      onPress={() => irA(index)}
-                      onMover={(destino) =>
-                        moverConAccesibilidad(index, destino)
-                      }
-                      deshabilitado={deshabilitado}
-                      desplazamiento={desplazamiento}
-                      arrastrando={Boolean(draggingId)}
-                      oculto={draggingId === ejercicio.id}
-                    />
-                  );
-                })}
+                {ejercicios.map((ejercicio, index) => (
+                  <CarouselEjercicioCard
+                    key={ejercicio.id || `${ejercicio.nombre}-${index}`}
+                    item={ejercicio}
+                    index={index}
+                    total={total}
+                    activo={index === safeIndex}
+                    width={cardWidthFor(index)}
+                    height={cardHeight}
+                    onPress={() => irA(index)}
+                    onMover={(destino) => moverConAccesibilidad(index, destino)}
+                    deshabilitado={deshabilitado}
+                    puedeReordenar={puedeReordenar}
+                    dragActiveSV={dragActiveSV}
+                    dragFromSV={dragFromSV}
+                    dragToSV={dragToSV}
+                    dragShiftWidthSV={dragShiftWidthSV}
+                    arrastrando={Boolean(draggingId)}
+                    oculto={draggingId === ejercicio.id}
+                  />
+                ))}
+
                 {onAddEjercicio && (
                   <BotonAnadirEjercicio
                     onPress={onAddEjercicio}
@@ -772,6 +932,30 @@ export default function CarruselEjerciciosEncabezado({
                 )}
               </ScrollView>
             )}
+
+            {/* Destello suave en los bordes durante el auto-scroll */}
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.edgeGlowLeft, estiloGlowIzq]}
+            >
+              <LinearGradient
+                colors={['rgba(92, 200, 255, 0.28)', 'rgba(92, 200, 255, 0)']}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={StyleSheet.absoluteFill}
+              />
+            </Animated.View>
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.edgeGlowRight, estiloGlowDer]}
+            >
+              <LinearGradient
+                colors={['rgba(92, 200, 255, 0)', 'rgba(92, 200, 255, 0.28)']}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={StyleSheet.absoluteFill}
+              />
+            </Animated.View>
           </View>
         </GestureDetector>
 
@@ -798,7 +982,27 @@ export default function CarruselEjerciciosEncabezado({
           </Pressable>
         )}
 
-        {/* Clon flotante fuera del ScrollView para elevarse con sombra sin recorte */}
+        {puedeReordenar && Boolean(onAbrirReordenarLista) && (
+          <Pressable
+            onPress={() => {
+              vibrarBoton(10);
+              onAbrirReordenarLista?.();
+            }}
+            disabled={Boolean(draggingId)}
+            style={({ pressed }) => [
+              styles.reorderListBtn,
+              Boolean(draggingId) && styles.navArrowDisabled,
+              pressed && !draggingId && { opacity: 0.72, transform: [{ scale: 0.94 }] },
+            ]}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Reordenar lista de ejercicios"
+          >
+            <Ionicons name="swap-vertical-outline" size={14} color={noir.info} />
+          </Pressable>
+        )}
+
+        {/* Clon flotante fuera del ScrollView para elevarse con sombra e inclinación */}
         {ejercicioArrastrado && dragOrigin && (
           <Animated.View
             pointerEvents="none"
@@ -819,7 +1023,23 @@ export default function CarruselEjerciciosEncabezado({
               width={dragOrigin.width}
               height={cardHeight}
               dragging
+              mostrarGrip
             />
+            <View
+              style={[
+                styles.cloneIndexBadge,
+                cambioPosicion && styles.cloneIndexBadgeMoved,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.cloneIndexBadgeText,
+                  cambioPosicion && styles.cloneIndexBadgeTextMoved,
+                ]}
+              >
+                #{posicionDestinoVisual}
+              </Text>
+            </View>
           </Animated.View>
         )}
       </View>
@@ -837,12 +1057,16 @@ interface CardProps {
   onPress: () => void;
   onMover: (destino: number) => void;
   deshabilitado: boolean;
-  desplazamiento: number;
+  puedeReordenar: boolean;
+  dragActiveSV: SharedValue<boolean>;
+  dragFromSV: SharedValue<number>;
+  dragToSV: SharedValue<number>;
+  dragShiftWidthSV: SharedValue<number>;
   arrastrando: boolean;
   oculto: boolean;
 }
 
-function CarouselEjercicioCard({
+const CarouselEjercicioCard = memo(function CarouselEjercicioCard({
   item,
   index,
   total,
@@ -852,25 +1076,17 @@ function CarouselEjercicioCard({
   onPress,
   onMover,
   deshabilitado,
-  desplazamiento,
+  puedeReordenar,
+  dragActiveSV,
+  dragFromSV,
+  dragToSV,
+  dragShiftWidthSV,
   arrastrando,
   oculto,
 }: CardProps) {
-  const desplazamientoAnimado = useSharedValue(0);
   const escalaActiva = useSharedValue(activo ? 1 : 0.97);
   const pulsoCompletado = useSharedValue(1);
   const estabaCompletadoRef = useRef(item.completado);
-
-  useLayoutEffect(() => {
-    if (!arrastrando) {
-      desplazamientoAnimado.value = 0;
-      return;
-    }
-    desplazamientoAnimado.value = withTiming(desplazamiento, {
-      duration: SHIFT_MS,
-      easing: Easing.out(Easing.cubic),
-    });
-  }, [arrastrando, desplazamiento, desplazamientoAnimado]);
 
   useEffect(() => {
     escalaActiva.value = withSpring(activo ? 1 : 0.97, {
@@ -890,12 +1106,43 @@ function CarouselEjercicioCard({
     estabaCompletadoRef.current = item.completado;
   }, [item.completado, pulsoCompletado]);
 
-  const estiloAnimado = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: desplazamientoAnimado.value },
-      { scale: escalaActiva.value * pulsoCompletado.value },
-    ],
-  }));
+  // Desplazamiento 100% en hilo UI + atenuación de vecinas durante el arrastre.
+  const estiloAnimado = useAnimatedStyle(() => {
+    let shift = 0;
+    const isDragging = dragActiveSV.value;
+    const from = dragFromSV.value;
+    const to = dragToSV.value;
+    const step = dragShiftWidthSV.value;
+
+    if (isDragging && from >= 0 && to >= 0 && from !== to) {
+      if (to > from && index > from && index <= to) {
+        shift = -step;
+      } else if (to < from && index >= to && index < from) {
+        shift = step;
+      }
+    }
+
+    const baseScale = isDragging && from !== index ? 0.965 : escalaActiva.value;
+    return {
+      opacity: withTiming(isDragging && from !== index ? 0.8 : 1, {
+        duration: 120,
+      }),
+      transform: [
+        {
+          translateX: isDragging
+            ? withSpring(shift, SPRING_SHIFT)
+            : 0,
+        },
+        {
+          scale: withSpring(baseScale * pulsoCompletado.value, {
+            damping: 20,
+            stiffness: 280,
+            mass: 0.55,
+          }),
+        },
+      ],
+    };
+  }, [index]);
 
   const accionesAccesibles =
     !deshabilitado && total > 1
@@ -936,11 +1183,12 @@ function CarouselEjercicioCard({
           activo={activo}
           width={width}
           height={height}
+          mostrarGrip={puedeReordenar}
         />
       </Pressable>
     </Animated.View>
   );
-}
+});
 
 interface CardContentProps {
   item: EjercicioCarruselItem;
@@ -948,6 +1196,7 @@ interface CardContentProps {
   width: number;
   height: number;
   dragging?: boolean;
+  mostrarGrip?: boolean;
 }
 
 function CarouselEjercicioContenido({
@@ -956,6 +1205,7 @@ function CarouselEjercicioContenido({
   width,
   height,
   dragging = false,
+  mostrarGrip = false,
 }: CardContentProps) {
   const nombreVisible =
     parsearEjercicioInfo({ nombre: item.nombre }).nombreLimpio || item.nombre;
@@ -987,6 +1237,14 @@ function CarouselEjercicioContenido({
           end={{ x: 1, y: 1 }}
           style={[StyleSheet.absoluteFill, { borderRadius: 12 }]}
         />
+      )}
+
+      {mostrarGrip && (
+        <View style={styles.gripColumn} pointerEvents="none">
+          <View style={[styles.gripDot, dragging && styles.gripDotActive]} />
+          <View style={[styles.gripDot, dragging && styles.gripDotActive]} />
+          <View style={[styles.gripDot, dragging && styles.gripDotActive]} />
+        </View>
       )}
 
       <View
@@ -1021,7 +1279,11 @@ function CarouselEjercicioContenido({
           <Text
             numberOfLines={activo ? 2 : 1}
             selectable={false}
-            style={[styles.cardName, activo ? styles.cardNameActive : styles.cardNameInactive, { flex: 1 }]}
+            style={[
+              styles.cardName,
+              activo ? styles.cardNameActive : styles.cardNameInactive,
+              { flex: 1 },
+            ]}
           >
             {nombreVisible}
           </Text>
@@ -1105,7 +1367,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 6,
-    paddingBottom: 2,
+    paddingVertical: 3,
+    borderRadius: 8,
+    backgroundColor: 'rgba(92, 200, 255, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(92, 200, 255, 0.16)',
   },
   dragDot: {
     width: 6,
@@ -1113,13 +1379,37 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: noir.info,
   },
-  dragStatusText: {
-    color: noir.info,
+  dragDotMoved: {
+    backgroundColor: noir.mint,
+  },
+  dragStatusName: {
+    color: noir.platinum,
     fontFamily: fuentes.bold,
-    fontSize: 9,
-    letterSpacing: 0.35,
+    fontSize: 9.5,
+    letterSpacing: 0.2,
     textTransform: 'uppercase',
     flex: 1,
+  },
+  dragMovePill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: 'rgba(92, 200, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(92, 200, 255, 0.34)',
+  },
+  dragMovePillActive: {
+    backgroundColor: 'rgba(63, 242, 176, 0.14)',
+    borderColor: 'rgba(63, 242, 176, 0.42)',
+  },
+  dragMovePillText: {
+    color: noir.info,
+    fontFamily: fuentes.black,
+    fontSize: 8.5,
+    fontVariant: ['tabular-nums'],
+  },
+  dragMovePillTextActive: {
+    color: noir.mint,
   },
   filmstripRow: {
     flexDirection: 'row',
@@ -1137,6 +1427,17 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.065)',
     zIndex: 2,
   },
+  reorderListBtn: {
+    width: 28,
+    height: 36,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(92, 200, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(92, 200, 255, 0.26)',
+    zIndex: 2,
+  },
   navArrowDisabled: {
     opacity: 0.2,
   },
@@ -1144,20 +1445,56 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     overflow: 'hidden',
+    position: 'relative',
   },
   scrollContent: {
     alignItems: 'center',
     gap: CARD_GAP,
     paddingHorizontal: CARD_PADDING,
     paddingVertical: CARD_PADDING,
+    position: 'relative',
+  },
+  dropPlaceholder: {
+    position: 'absolute',
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(92, 200, 255, 0.58)',
+    backgroundColor: 'rgba(92, 200, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 0,
+  },
+  dropPlaceholderText: {
+    color: 'rgba(92, 200, 255, 0.78)',
+    fontFamily: fuentes.black,
+    fontSize: 12,
+    letterSpacing: 0.8,
+    fontVariant: ['tabular-nums'],
+  },
+  edgeGlowLeft: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 30,
+    zIndex: 10,
+  },
+  edgeGlowRight: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 30,
+    zIndex: 10,
   },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
+    gap: 6,
     borderRadius: 12,
     borderWidth: 1,
-    paddingHorizontal: 7,
+    paddingHorizontal: 6,
     paddingVertical: 5,
     overflow: 'hidden',
   },
@@ -1180,6 +1517,8 @@ const styles = StyleSheet.create({
   },
   cardDragging: {
     borderColor: noir.info,
+    borderWidth: 1.5,
+    backgroundColor: '#0E1A2A',
   },
   cardOculta: {
     opacity: 0,
@@ -1188,15 +1527,53 @@ const styles = StyleSheet.create({
     position: 'absolute',
     zIndex: 40,
     borderRadius: 12,
-    shadowColor: '#000000',
+    shadowColor: '#5CC8FF',
     shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.45,
-    shadowRadius: 16,
-    elevation: 16,
+    shadowOpacity: 0.34,
+    shadowRadius: 18,
+    elevation: 20,
+  },
+  cloneIndexBadge: {
+    position: 'absolute',
+    top: -7,
+    right: -5,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    borderRadius: 6,
+    backgroundColor: noir.info,
+    borderWidth: 1,
+    borderColor: '#09121C',
+  },
+  cloneIndexBadgeMoved: {
+    backgroundColor: noir.mint,
+  },
+  cloneIndexBadgeText: {
+    color: '#06121C',
+    fontFamily: fuentes.black,
+    fontSize: 8,
+    fontVariant: ['tabular-nums'],
+  },
+  cloneIndexBadgeTextMoved: {
+    color: '#04120B',
+  },
+  gripColumn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2.5,
+    paddingRight: 0.5,
+  },
+  gripDot: {
+    width: 2.5,
+    height: 2.5,
+    borderRadius: 1.25,
+    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+  },
+  gripDotActive: {
+    backgroundColor: noir.info,
   },
   thumb: {
-    width: 32,
-    height: 32,
+    width: 30,
+    height: 30,
     borderRadius: 9,
     backgroundColor: '#05070B',
     borderWidth: 1,
@@ -1208,8 +1585,8 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   thumbActive: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: 10,
     borderColor: 'rgba(45, 212, 191, 0.42)',
   },

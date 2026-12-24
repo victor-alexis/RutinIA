@@ -39,6 +39,7 @@ interface Props {
   onToggleSuperserieConSiguiente: (ejIdx: number) => void;
   onCambiarDescansoEjercicio: (ejIdx: number, segundos: number) => void;
   onToggleCompactoHero: () => void;
+  onAbrirReordenarLista?: () => void;
   onConfirmarPermanente: (data: ConfirmacionPermanenteData) => void;
   onConfirmarEliminar: (data: ConfirmacionEliminarData) => void;
   onConfirmarDuplicado: (data: ConfirmacionDuplicadoData) => void;
@@ -74,6 +75,7 @@ export default function SheetsEntrenamiento({
   onToggleSuperserieConSiguiente,
   onCambiarDescansoEjercicio,
   onToggleCompactoHero,
+  onAbrirReordenarLista,
   onConfirmarPermanente,
   onConfirmarEliminar,
   onConfirmarDuplicado,
@@ -532,6 +534,29 @@ export default function SheetsEntrenamiento({
                             : `Alternará automáticamente con ${siguienteEj?.nombre}`}
                         </Text>
                       </View>
+                    </Pressable>
+                  )}
+
+                  {/* Reordenar lista de ejercicios */}
+                  {ejerciciosState.length > 1 && Boolean(onAbrirReordenarLista) && (
+                    <Pressable
+                      onPress={() => {
+                        vibrarBoton(10);
+                        onCerrar();
+                        onAbrirReordenarLista?.();
+                      }}
+                      style={styles.sheetOption}
+                    >
+                      <View style={[styles.sheetIconBox, { backgroundColor: 'rgba(92, 200, 255, 0.13)' }]}>
+                        <Ionicons name="swap-vertical-outline" size={18} color={noir.info} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.sheetOptionText}>Reordenar ejercicios</Text>
+                        <Text style={styles.sheetOptionSubtext}>
+                          Vista vertical con arrastre fluido y flechas rápidas
+                        </Text>
+                      </View>
+                      <Ionicons name="chevron-forward" size={15} color={noir.muted} />
                     </Pressable>
                   )}
 
