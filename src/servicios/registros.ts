@@ -925,6 +925,7 @@ export type SerieHistorialEjercicio = {
   completado: boolean;
   repsParciales: number;
   esDropset: boolean;
+  esRestPause?: boolean;
   drops: DropHistorialEjercicio[];
   volumenKg: number;
   e1RM: number;
@@ -1232,6 +1233,7 @@ function construirSeriesHistorial(
         completado: Boolean(fila.completado),
         repsParciales: 0,
         esDropset: false,
+        esRestPause: false,
         drops: [],
         volumenKg: peso * reps,
         e1RM: calcularE1RM(peso, reps),
@@ -1289,6 +1291,7 @@ function construirSeriesHistorial(
         completado: esNoHecha ? false : Boolean(detalle.completado),
         repsParciales: 0,
         esDropset: false,
+        esRestPause: false,
         drops: [],
         volumenKg: 0,
         e1RM: 0,
@@ -1367,8 +1370,14 @@ function construirSeriesHistorial(
       cargaI = { tipo: 'placas', placas: placasI };
     }
 
-    const drops: DropHistorialEjercicio[] = (detalle.drops || []).map(
-      (drop, dropIndex) => ({
+    const rawDrops =
+      detalle.drops && detalle.drops.length > 0
+        ? detalle.drops
+        : Array.isArray((detJson as any).drops)
+        ? (detJson as any).drops
+        : [];
+    const drops: DropHistorialEjercicio[] = rawDrops.map(
+      (drop: any, dropIndex: number) => ({
         orden: drop.orden || dropIndex + 1,
         kg: numero(drop.kg),
         reps: numero(drop.reps),
@@ -1399,6 +1408,7 @@ function construirSeriesHistorial(
       completado: esNoHecha ? false : Boolean(detalle.completado),
       repsParciales: detalle.repsParciales || 0,
       esDropset: Boolean(detalle.esDropset || drops.length > 0),
+      esRestPause: Boolean((detJson as any).esRestPause || (detalle as any).esRestPause),
       drops,
       volumenKg: esNoHecha ? 0 : volumenD + volumenI + volumenDrops,
       e1RM: esNoHecha ? 0 : Math.max(

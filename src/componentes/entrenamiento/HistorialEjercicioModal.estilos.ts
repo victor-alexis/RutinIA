@@ -408,19 +408,23 @@ export const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
 
-  // ── KPIs inline limpios (Mejor serie · Total · Progreso) ──────────────────
+  // ── KPIs inline limpios (Mejor serie · 1RM · Volumen · Progreso) ──────────
   sessionKpisStrip: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'flex-start',
-    gap: 10,
+    columnGap: 14,
+    rowGap: 8,
   },
   sessionKpiCol: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 78,
     minWidth: 0,
     gap: 2,
   },
   sessionKpiColWide: {
-    flex: 1.35,
+    flexGrow: 1.35,
+    flexBasis: 112,
     minWidth: 0,
     gap: 2,
   },
@@ -440,6 +444,7 @@ export const styles = StyleSheet.create({
     color: noir.muted2,
     fontFamily: fuentes.medium,
     fontSize: 9,
+    fontVariant: ['tabular-nums'],
   },
   sessionKpiProgress: {
     fontFamily: fuentes.bold,
@@ -452,7 +457,10 @@ export const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: 'rgba(255, 255, 255, 0.07)',
     paddingTop: 10,
-    gap: 7,
+    gap: 8,
+  },
+  seriesCardsList: {
+    gap: 6,
   },
   seriesContainerHeader: {
     flexDirection: 'row',

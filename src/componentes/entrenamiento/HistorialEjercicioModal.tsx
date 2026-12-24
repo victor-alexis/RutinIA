@@ -24,13 +24,13 @@ import { es } from 'date-fns/locale';
 import { noir } from '../../constantes/colores';
 import { useLayout } from '../../hooks/useLayout';
 import {
-  formatearDetalleCarga,
   leerPreferenciasCarga,
   normalizarNombreParaPreferencia,
 } from '../../utilidades/cargasEjercicio';
 import { vibrarBoton } from '../../utilidades/hapticos';
 import {
-  esNombreCardio, formatearIntensidadCardio, formatearTiempoCardioCompacto,
+  esNombreCardio,
+  formatearTiempoCardioCompacto,
   formatearNumeroCardio,
 } from '../../utilidades/cardio';
 import {
@@ -38,8 +38,11 @@ import {
   SerieHistorialEjercicio,
   obtenerHistorialEjercicio,
 } from '../../servicios/registros';
-
-type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
+import {
+  DatosSerieVisual,
+  ResumenTecnicasSesion,
+  TarjetaSerieDetalle,
+} from './TarjetaSerieDetalle';
 
 type Props = {
   visible: boolean;
@@ -584,250 +587,41 @@ function GraficoEvolucion({
   );
 }
 
-// ── Etiqueta compacta de serie ──────────────────────────────────────────────
-function EtiquetaSerie({
-  texto,
-  icono,
-  color = noir.muted,
-  borde = 'rgba(255, 255, 255, 0.1)',
-  fondo = 'rgba(255, 255, 255, 0.04)',
-}: {
-  texto: string;
-  icono?: IoniconName;
-  color?: string;
-  borde?: string;
-  fondo?: string;
-}) {
-  return (
-    <View style={[styles.serieTag, { borderColor: borde, backgroundColor: fondo }]}>
-      {icono && <Ionicons name={icono} size={9} color={color} />}
-      <Text style={[styles.serieTagText, { color }]}>{texto}</Text>
-    </View>
-  );
-}
-
-// ── Fila de Serie ───────────────────────────────────────────────────────────
-function FilaSerie({
-  serie,
-  esUnilateral,
-  convertirPlacasKg,
-  kgPorPlaca,
-}: {
-  serie: SerieHistorialEjercicio;
-  esUnilateral: boolean;
-  convertirPlacasKg: boolean;
-  kgPorPlaca: number | null;
-}) {
-  const esNoHecha = serie.estado === 'no_hecha';
-
-  if (serie.esCardio) {
-    const partes = [
-      serie.tiempoMin > 0 ? formatearTiempoCardioCompacto(serie.tiempoMin) : '',
-      serie.distancia > 0 ? `${formatearNumeroCardio(serie.distancia, 2)} km` : '',
-      serie.velocidad > 0 ? `${formatearNumeroCardio(serie.velocidad)} km/h` : '',
-      serie.ritmo ? `${serie.ritmo}/km` : '',
-      serie.nivelCardio > 0 ? `Nivel ${serie.nivelCardio}` : '',
-      serie.intensidad ? formatearIntensidadCardio(serie.intensidad, true) : '',
-    ].filter(Boolean);
-    return (
-      <View style={styles.serieRowWrap}>
-        <View style={styles.serieRow}>
-          <Text style={styles.serieIndex}>S{serie.setNum}</Text>
-          <View style={[styles.serieValuesWrap, { flex: 1 }]}>
-            <Text style={[styles.serieBrandValue, esNoHecha && styles.serieBrandMuted]}>
-              {esNoHecha ? 'No realizado' : partes.join(' · ') || 'Sin medidas'}
-            </Text>
-          </View>
-          <Ionicons name={serie.completado ? 'checkmark' : 'ellipse-outline'} size={14} color={serie.completado ? noir.mint : noir.muted} />
-        </View>
-        {Boolean(serie.nota) && <Text style={styles.serieNote}>{serie.nota}</Text>}
-      </View>
-    );
-  }
-
-  const formatoLado = (
-    peso: number,
-    placas: number,
-    reps: number,
-    carga?: SerieHistorialEjercicio['carga']
-  ) => {
-    if (carga?.tipo === 'placas' || placas > 0) {
-      if (convertirPlacasKg && kgPorPlaca) {
-        const kg = peso > 0 ? peso : placas * kgPorPlaca;
-        return formatearSerie(kg, reps);
-      }
-      return formatearSeriePlacas(placas, reps);
-    }
-    return formatearSerie(peso, reps);
+function mapearSerieHistorialAVisual(
+  serie: SerieHistorialEjercicio,
+  esUnilateral: boolean
+): DatosSerieVisual {
+  return {
+    setNum: serie.setNum,
+    esUnilateral,
+    esCardio: serie.esCardio,
+    tipo: serie.tipo,
+    estado: serie.estado,
+    completado: serie.completado,
+    pesoD: serie.pesoD,
+    placasD: serie.placasD,
+    repsD: serie.repsD,
+    pesoI: serie.pesoI,
+    placasI: serie.placasI,
+    repsI: serie.repsI,
+    rir: serie.rir,
+    repsMin: serie.repsMin,
+    repsMax: serie.repsMax,
+    repsParciales: serie.repsParciales,
+    esDropset: serie.esDropset,
+    esRestPause: serie.esRestPause,
+    drops: serie.drops,
+    carga: serie.carga,
+    cargaI: serie.cargaI,
+    nota: serie.nota,
+    tiempoCardio: serie.tiempoCardio,
+    tiempoMin: serie.tiempoMin,
+    velocidad: serie.velocidad,
+    distancia: serie.distancia,
+    ritmo: serie.ritmo,
+    nivelCardio: serie.nivelCardio,
+    intensidad: serie.intensidad,
   };
-
-  const detalleSecundario = (() => {
-    if (serie.carga?.tipo === 'placas' || serie.placasD > 0) {
-      if (convertirPlacasKg && kgPorPlaca) {
-        return `${serie.placasD} ${serie.placasD === 1 ? 'placa' : 'placas'}${
-          esUnilateral ? ` · I: ${serie.placasI} pl` : ''
-        }`;
-      }
-      if (serie.pesoD > 0) {
-        return `Equivale a ${formatearKg(serie.pesoD)} kg${
-          esUnilateral && serie.pesoI > 0 ? ` · I: ${formatearKg(serie.pesoI)} kg` : ''
-        }`;
-      }
-      return '';
-    }
-    if (
-      serie.carga?.tipo === 'discos_barra' ||
-      serie.carga?.tipo === 'discos_maquina'
-    ) {
-      const txt = formatearDetalleCarga(serie.carga);
-      const txtI = serie.cargaI ? formatearDetalleCarga(serie.cargaI) : '';
-      return txtI ? `${txt} · I: ${txtI}` : txt;
-    }
-    return '';
-  })();
-
-  return (
-    <View style={styles.serieRowWrap}>
-      <View style={styles.serieRow}>
-        <Text
-          style={[
-            styles.serieIndex,
-            serie.completado && styles.serieIndexDone,
-          ]}
-        >
-          {String(serie.setNum).padStart(2, '0')}
-        </Text>
-        <Text style={styles.serieDot}>·</Text>
-
-        <View style={styles.serieValuesWrap}>
-          {esUnilateral ? (
-            <>
-              <Text
-                style={[
-                  styles.serieBrandValue,
-                  esNoHecha && styles.serieBrandMuted,
-                ]}
-              >
-                D: {formatoLado(serie.pesoD, serie.placasD, serie.repsD, serie.carga)}
-              </Text>
-              <Text style={styles.serieSeparator}>·</Text>
-              <Text
-                style={[
-                  styles.serieBrandValue,
-                  esNoHecha && styles.serieBrandMuted,
-                ]}
-              >
-                I: {formatoLado(serie.pesoI, serie.placasI, serie.repsI, serie.cargaI)}
-              </Text>
-            </>
-          ) : (
-            <Text
-              style={[
-                styles.serieBrandValue,
-                esNoHecha && styles.serieBrandMuted,
-              ]}
-            >
-              {formatoLado(serie.pesoD, serie.placasD, serie.repsD, serie.carga)}
-            </Text>
-          )}
-
-          {serie.rir !== null && (
-            <EtiquetaSerie
-              texto={`RIR ${serie.rir}`}
-              color={noir.platinum}
-              borde="rgba(255, 255, 255, 0.12)"
-              fondo="rgba(255, 255, 255, 0.05)"
-            />
-          )}
-          {Boolean(serie.repsMin && serie.repsMax) && (
-            <EtiquetaSerie
-              texto={`Obj ${serie.repsMin}${
-                serie.repsMax === serie.repsMin ? '' : `–${serie.repsMax}`
-              }`}
-              color={noir.muted}
-              borde="rgba(255, 255, 255, 0.1)"
-              fondo="rgba(255, 255, 255, 0.035)"
-            />
-          )}
-          {serie.repsParciales > 0 && (
-            <EtiquetaSerie
-              texto={`+${serie.repsParciales}p`}
-              color={noir.champagne}
-              borde="rgba(255, 209, 102, 0.28)"
-              fondo="rgba(255, 209, 102, 0.09)"
-            />
-          )}
-          {serie.esDropset && (
-            <EtiquetaSerie
-              texto="DROP"
-              color={noir.info}
-              borde="rgba(92, 200, 255, 0.28)"
-              fondo="rgba(92, 200, 255, 0.09)"
-            />
-          )}
-          {serie.estado === 'fallo' && (
-            <EtiquetaSerie
-              texto="FALLO"
-              icono="flame"
-              color={noir.champagne}
-              borde="rgba(255, 209, 102, 0.3)"
-              fondo="rgba(255, 209, 102, 0.1)"
-            />
-          )}
-          {esNoHecha && (
-            <EtiquetaSerie
-              texto="NO HECHA"
-              color={noir.muted}
-              borde="rgba(255, 255, 255, 0.08)"
-              fondo="rgba(255, 255, 255, 0.03)"
-            />
-          )}
-        </View>
-
-        <Ionicons
-          name={
-            esNoHecha
-              ? 'remove-circle-outline'
-              : serie.completado
-              ? 'checkmark'
-              : 'ellipse-outline'
-          }
-          size={14}
-          color={
-            esNoHecha
-              ? noir.muted
-              : serie.completado
-              ? noir.mint
-              : noir.muted2
-          }
-        />
-      </View>
-
-      {(detalleSecundario || serie.drops.length > 0 || Boolean(serie.nota)) && (
-        <View style={styles.serieSubDetails}>
-          {Boolean(detalleSecundario) && (
-            <Text style={styles.serieLoadDetail}>{detalleSecundario}</Text>
-          )}
-          {serie.drops.length > 0 && (
-            <Text style={styles.serieDrops}>
-              Drops:{' '}
-              {serie.drops
-                .map(
-                  (drop) =>
-                    `${formatearSerie(drop.kg, drop.reps)}${
-                      drop.rir !== null ? ` (RIR ${drop.rir})` : ''
-                    }`
-                )
-                .join(' → ')}
-            </Text>
-          )}
-          {Boolean(serie.nota) && (
-            <Text style={styles.serieNote}>“{serie.nota}”</Text>
-          )}
-        </View>
-      )}
-    </View>
-  );
 }
 
 // ── Tarjeta de Sesión en la lista ───────────────────────────────────────────
@@ -858,6 +652,117 @@ function TarjetaSesion({
       : delta?.tono === 'neg'
       ? '#FF7A90'
       : noir.muted;
+
+  const seriesVisuales = useMemo(
+    () =>
+      sesion.series.map((s) =>
+        mapearSerieHistorialAVisual(s, sesion.esUnilateral)
+      ),
+    [sesion.series, sesion.esUnilateral]
+  );
+
+  const { maxCargaSesion, mejorSerieSetNum, totalRepsSesion } = useMemo(() => {
+    const usarPlacas =
+      sesion.unidadEfectiva === 'placas' &&
+      !(convertirPlacasKg && kgPorPlaca && kgPorPlaca > 0);
+    let maxCarga = 0;
+    let mejorScore = 0;
+    let mejorSet: number | null = null;
+    let efectivasCount = 0;
+    let totalReps = 0;
+
+    for (const s of sesion.series) {
+      if (s.estado === 'no_hecha') continue;
+      if (sesion.esCardio) {
+        maxCarga = Math.max(maxCarga, s.tiempoMin || 0);
+        continue;
+      }
+      const repsSerie = sesion.esUnilateral
+        ? s.repsD + s.repsI
+        : s.repsD;
+      totalReps += repsSerie;
+
+      const cargaD = usarPlacas
+        ? s.placasD
+        : s.pesoD > 0
+        ? s.pesoD
+        : s.placasD > 0 && kgPorPlaca
+        ? s.placasD * kgPorPlaca
+        : 0;
+      const cargaI = sesion.esUnilateral
+        ? usarPlacas
+          ? s.placasI
+          : s.pesoI > 0
+          ? s.pesoI
+          : s.placasI > 0 && kgPorPlaca
+          ? s.placasI * kgPorPlaca
+          : 0
+        : 0;
+      const cargaMaxSerie = Math.max(cargaD, cargaI);
+      maxCarga = Math.max(maxCarga, cargaMaxSerie);
+
+      if (s.tipo !== 'calentamiento') {
+        efectivasCount += 1;
+        const e1rm = usarPlacas
+          ? Math.max(
+              calcularE1RM(cargaD, s.repsD),
+              calcularE1RM(cargaI, s.repsI)
+            )
+          : Math.max(
+              calcularE1RM(cargaD, s.repsD),
+              calcularE1RM(cargaI, s.repsI)
+            );
+        const score = e1rm > 0 ? e1rm : Math.max(s.repsD, s.repsI);
+        if (score > mejorScore) {
+          mejorScore = score;
+          mejorSet = s.setNum;
+        }
+      }
+    }
+
+    return {
+      maxCargaSesion: maxCarga,
+      mejorSerieSetNum: efectivasCount >= 2 ? mejorSet : null,
+      totalRepsSesion: totalReps,
+    };
+  }, [sesion, convertirPlacasKg, kgPorPlaca]);
+
+  const e1rmResumen = useMemo(() => {
+    if (sesion.esCardio) return null;
+    if (
+      sesion.unidadEfectiva === 'placas' &&
+      !(convertirPlacasKg && kgPorPlaca && kgPorPlaca > 0)
+    ) {
+      return sesion.e1RMPlacasEfectivo > 0
+        ? `${formatearNumero(sesion.e1RMPlacasEfectivo, 1)} pl`
+        : null;
+    }
+    return sesion.e1RMEfectivo > 0
+      ? `${formatearKg(sesion.e1RMEfectivo, 1)} kg`
+      : null;
+  }, [sesion, convertirPlacasKg, kgPorPlaca]);
+
+  const volumenTexto = useMemo(() => {
+    if (sesion.esCardio) return null;
+    if (
+      sesion.unidadEfectiva === 'placas' &&
+      !(convertirPlacasKg && kgPorPlaca && kgPorPlaca > 0)
+    ) {
+      if (sesion.volumenPlacasEfectivo > 0) {
+        return {
+          valor: `${formatearCompacto(sesion.volumenPlacasEfectivo)} pl·r`,
+          sub: totalRepsSesion > 0 ? `${totalRepsSesion} reps` : undefined,
+        };
+      }
+    } else if (sesion.volumenKgEfectivo > 0) {
+      const vol = sesion.volumenKgEfectivo;
+      return {
+        valor: `${vol >= 10000 ? formatearCompacto(vol) : formatearNumero(vol, 0)} kg`,
+        sub: totalRepsSesion > 0 ? `${totalRepsSesion} reps` : undefined,
+      };
+    }
+    return totalRepsSesion > 0 ? { valor: `${totalRepsSesion} reps`, sub: undefined } : null;
+  }, [sesion, convertirPlacasKg, kgPorPlaca, totalRepsSesion]);
 
   return (
     <View
@@ -919,14 +824,37 @@ function TarjetaSesion({
         </View>
       </View>
 
-      {/* KPIs inline limpios: Mejor serie · Progreso (sin volumen total de entrenamiento) */}
+      {/* KPIs inline enriquecidos: Mejor serie · 1RM est. · Volumen · Progreso */}
       <View style={styles.sessionKpisStrip}>
-        <View style={[styles.sessionKpiCol, !sesion.esCardio && { flex: 1 }]}>
+        <View style={styles.sessionKpiCol}>
           <Text style={styles.sessionKpiLabel}>{sesion.esCardio ? 'Tiempo' : 'Mejor serie'}</Text>
           <Text style={styles.sessionKpiValue} numberOfLines={1}>
             {sesion.esCardio ? formatearTiempoCardioCompacto(sesion.tiempoTotalMin) : mejorMarcaTexto(sesion)}
           </Text>
         </View>
+
+        {!sesion.esCardio && e1rmResumen && (
+          <View style={styles.sessionKpiCol}>
+            <Text style={styles.sessionKpiLabel}>1RM est.</Text>
+            <Text style={[styles.sessionKpiValue, { color: noir.champagne }]} numberOfLines={1}>
+              {e1rmResumen}
+            </Text>
+          </View>
+        )}
+
+        {!sesion.esCardio && volumenTexto && (
+          <View style={styles.sessionKpiCol}>
+            <Text style={styles.sessionKpiLabel}>Volumen</Text>
+            <Text style={styles.sessionKpiValue} numberOfLines={1}>
+              {volumenTexto.valor}
+            </Text>
+            {volumenTexto.sub && (
+              <Text style={styles.sessionKpiSub} numberOfLines={1}>
+                {volumenTexto.sub}
+              </Text>
+            )}
+          </View>
+        )}
 
         {sesion.esCardio && (
           <View style={styles.sessionKpiCol}>
@@ -967,20 +895,50 @@ function TarjetaSesion({
               </Pressable>
             )}
             <Text style={styles.seriesContainerCount}>
-            {sesion.seriesCompletadas}/{sesion.series.length} {sesion.esCardio ? 'completados' : 'completadas'}
+              {sesion.seriesCompletadas}/{sesion.series.length} {sesion.esCardio ? 'completados' : 'completadas'}
             </Text>
           </View>
         </View>
 
-        {sesion.series.map((serie) => (
-          <FilaSerie
-            key={`${sesion.id}-serie-${serie.setNum}`}
-            serie={serie}
-            esUnilateral={sesion.esUnilateral}
-            convertirPlacasKg={convertirPlacasKg}
-            kgPorPlaca={kgPorPlaca}
-          />
-        ))}
+        <ResumenTecnicasSesion series={seriesVisuales} esCardio={sesion.esCardio} />
+
+        <View style={styles.seriesCardsList}>
+          {sesion.series.map((serie, idx) => {
+            const visual = seriesVisuales[idx];
+            const usarPlacas =
+              sesion.unidadEfectiva === 'placas' &&
+              !(convertirPlacasKg && kgPorPlaca && kgPorPlaca > 0);
+            const cargaSerie = sesion.esCardio
+              ? serie.tiempoMin || 0
+              : usarPlacas
+              ? Math.max(serie.placasD, sesion.esUnilateral ? serie.placasI : 0)
+              : Math.max(
+                  serie.pesoD > 0 ? serie.pesoD : serie.placasD > 0 && kgPorPlaca ? serie.placasD * kgPorPlaca : 0,
+                  sesion.esUnilateral
+                    ? serie.pesoI > 0
+                      ? serie.pesoI
+                      : serie.placasI > 0 && kgPorPlaca
+                      ? serie.placasI * kgPorPlaca
+                      : 0
+                    : 0
+                );
+            const ratioCarga =
+              maxCargaSesion > 0 && cargaSerie > 0
+                ? cargaSerie / maxCargaSesion
+                : 0;
+            return (
+              <TarjetaSerieDetalle
+                key={`${sesion.id}-serie-${serie.setNum}`}
+                serie={visual}
+                variante="detallado"
+                esMejorSerie={!sesion.esCardio && mejorSerieSetNum === serie.setNum}
+                ratioCarga={ratioCarga}
+                convertirPlacasKg={convertirPlacasKg}
+                kgPorPlaca={kgPorPlaca}
+              />
+            );
+          })}
+        </View>
       </View>
 
       {/* Notas de la sesión o del ejercicio */}

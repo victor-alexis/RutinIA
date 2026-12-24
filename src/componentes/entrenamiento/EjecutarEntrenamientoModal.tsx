@@ -1409,6 +1409,15 @@ export default function EjecutarEntrenamientoModal({
           repsMax: s.repsMax,
           rir: s.rir || '',
           nota: s.nota || '',
+          repsParciales: s.repsParciales || 0,
+          esDropset: Boolean(s.esDropset),
+          esRestPause: Boolean(s.esRestPause),
+          drops: (s.drops || []).map((drop) => ({
+            orden: drop.orden,
+            kg: drop.kg,
+            reps: drop.reps,
+            rir: drop.rir,
+          })),
         })),
       };
     });

@@ -14,10 +14,17 @@ import { formatearTiempoTexto } from '../../utilidades/temporizador';
 import { useLayout } from '../../hooks/useLayout';
 import type { CargaSerie, TipoSerieRegistro } from '../../tipos';
 import { formatearDetalleCarga } from '../../utilidades/cargasEjercicio';
+import { calcular1RMEstimado } from '../../utilidades/calculadoraFuerza';
 import {
-  formatearIntensidadCardio,
   formatearTiempoCardioCompacto,
+  parsearNumeroCardio,
+  parsearTiempoAMinutos,
 } from '../../utilidades/cardio';
+import {
+  DatosSerieVisual,
+  ResumenTecnicasSesion,
+  TarjetaSerieDetalle,
+} from './TarjetaSerieDetalle';
 
 export type SerieResumen = {
   peso: string;
@@ -33,6 +40,10 @@ export type SerieResumen = {
   repsMax?: number;
   rir: string;
   nota: string;
+  repsParciales?: number;
+  esDropset?: boolean;
+  esRestPause?: boolean;
+  drops?: { orden: number; kg: string; reps: string; rir?: string }[];
   esCardio?: boolean;
   tiempoCardio?: string;
   velocidad?: string;
@@ -93,90 +104,94 @@ type Props = {
   onGuardarEdiciones?: (edicion: EdicionResumen) => Promise<void> | void;
 };
 
-function formatearResumenSerie(
-  serie: SerieResumen,
-  esUnilateral: boolean,
-  esCardio = false
-): { texto: string; tieneContenido: boolean } {
-  if (serie.estado === 'no_hecha') {
-    return { texto: 'No hecha', tieneContenido: true };
-  }
+function parsearNumeroSimple(valor?: string | number | null): number {
+  if (typeof valor === 'number') return Number.isFinite(valor) ? valor : 0;
+  const raw = (valor || '').trim().replace(',', '.');
+  if (!raw) return 0;
+  const num = Number(raw);
+  return Number.isFinite(num) && num > 0 ? num : 0;
+}
 
+function serieResumenTieneContenido(serie: SerieResumen, esCardio = false): boolean {
+  if (serie.estado === 'no_hecha' || serie.completado || Boolean(serie.nota?.trim())) {
+    return true;
+  }
   if (esCardio || serie.esCardio) {
-    const partes: string[] = [];
-    if (serie.tipo === 'intervalo') partes.push('Intervalo');
-    else if (serie.tipo === 'calentamiento') partes.push('Calent.');
-    if (serie.tiempoCardio) {
-      partes.push(
-        serie.tiempoCardio.includes(':') ? serie.tiempoCardio : `${serie.tiempoCardio} min`
-      );
-    }
-    if (serie.velocidad) partes.push(`${serie.velocidad} km/h`);
-    if (serie.distancia) partes.push(`${serie.distancia} km`);
-    if (serie.nivelCardio) partes.push(`Nv ${serie.nivelCardio}`);
-    if (serie.ritmo) partes.push(`${serie.ritmo}/km`);
-    if (serie.intensidad) partes.push(formatearIntensidadCardio(serie.intensidad, true));
-
-    const texto = partes.join(' · ');
-    const tieneContenido = Boolean(texto || serie.completado || serie.nota);
-    return {
-      texto: texto || (serie.completado ? 'Completado' : 'Pendiente'),
-      tieneContenido,
-    };
+    return Boolean(
+      serie.tiempoCardio ||
+        serie.velocidad ||
+        serie.distancia ||
+        serie.ritmo ||
+        serie.nivelCardio ||
+        serie.intensidad
+    );
   }
-
-  const carga = serie.carga;
-  let base = '';
-
-  if (esUnilateral) {
-    const ladoD = [serie.peso ? `${serie.peso} kg` : '', serie.reps ? `×${serie.reps}` : '']
-      .filter(Boolean)
-      .join(' ');
-    const pesoI = serie.pesoI || serie.peso;
-    const repsI = serie.repsI || serie.reps;
-    const ladoI = [pesoI ? `${pesoI} kg` : '', repsI ? `×${repsI}` : '']
-      .filter(Boolean)
-      .join(' ');
-    if (ladoD || ladoI) {
-      base = `D ${ladoD || '—'} · I ${ladoI || '—'}`;
-    }
-  } else if (carga?.tipo === 'placas') {
-    const placas = `${carga.placas || 0} pl`;
-    const kg = serie.peso ? ` (${serie.peso} kg)` : '';
-    const reps = serie.reps ? ` × ${serie.reps}` : '';
-    base = `${placas}${kg}${reps}`;
-  } else if (serie.peso && serie.reps) {
-    base = `${serie.peso} kg × ${serie.reps}`;
-  } else if (serie.peso) {
-    base = `${serie.peso} kg`;
-  } else if (serie.reps) {
-    base = `${serie.reps} reps`;
-  } else if (carga) {
-    base = formatearDetalleCarga(carga);
-  }
-
-  const extras: string[] = [];
-  if (!serie.reps && serie.repsMin) {
-    const rango =
-      serie.repsMax && serie.repsMax !== serie.repsMin
-        ? `${serie.repsMin}–${serie.repsMax}`
-        : `${serie.repsMin}`;
-    extras.push(`Obj ${rango}`);
-  }
-  if (serie.rir) {
-    extras.push(`RIR ${serie.rir}`);
-  }
-  if (serie.estado === 'fallo') {
-    extras.push('Fallo');
-  }
-
-  const texto = [base, ...extras].filter(Boolean).join(' · ');
-  const tieneContenido = Boolean(
-    texto || serie.completado || serie.nota || carga || serie.cargaI
+  return Boolean(
+    serie.peso ||
+      serie.reps ||
+      serie.pesoI ||
+      serie.repsI ||
+      serie.carga ||
+      serie.cargaI ||
+      (serie.drops && serie.drops.length > 0)
   );
+}
+
+function mapearSerieResumenAVisual(
+  serie: SerieResumen,
+  index: number,
+  esUnilateral: boolean,
+  esCardio: boolean
+): DatosSerieVisual {
+  const esCardioSet = Boolean(esCardio || serie.esCardio);
+  const tiempoMin = esCardioSet ? parsearTiempoAMinutos(serie.tiempoCardio) : 0;
   return {
-    texto: texto || (serie.completado ? 'Completada' : 'Pendiente'),
-    tieneContenido,
+    setNum: index + 1,
+    esUnilateral,
+    esCardio: esCardioSet,
+    tipo: serie.tipo,
+    estado: serie.estado,
+    completado: serie.completado,
+    pesoD: parsearNumeroSimple(serie.peso),
+    placasD:
+      serie.carga?.tipo === 'placas'
+        ? Math.max(0, Math.floor(serie.carga.placas || 0))
+        : 0,
+    repsD: Math.floor(parsearNumeroSimple(serie.reps)),
+    pesoI: parsearNumeroSimple(serie.pesoI || serie.peso),
+    placasI:
+      serie.cargaI?.tipo === 'placas'
+        ? Math.max(0, Math.floor(serie.cargaI.placas || 0))
+        : serie.carga?.tipo === 'placas'
+        ? Math.max(0, Math.floor(serie.carga.placas || 0))
+        : 0,
+    repsI: Math.floor(parsearNumeroSimple(serie.repsI || serie.reps)),
+    rirTexto: serie.rir || '',
+    repsMin: serie.repsMin,
+    repsMax: serie.repsMax,
+    repsParciales: serie.repsParciales || 0,
+    esDropset: Boolean(serie.esDropset || (serie.drops && serie.drops.length > 0)),
+    esRestPause: Boolean(serie.esRestPause),
+    drops: (serie.drops || []).map((d, dIdx) => {
+      const rirDrop = (d.rir || '').trim();
+      const rirNum = rirDrop ? Number(rirDrop.replace(',', '.')) : NaN;
+      return {
+        orden: d.orden || dIdx + 1,
+        kg: parsearNumeroSimple(d.kg),
+        reps: Math.floor(parsearNumeroSimple(d.reps)),
+        rir: Number.isFinite(rirNum) ? rirNum : null,
+      };
+    }),
+    carga: serie.carga,
+    cargaI: serie.cargaI,
+    nota: serie.nota || '',
+    tiempoCardio: serie.tiempoCardio,
+    tiempoMin,
+    velocidad: esCardioSet ? parsearNumeroCardio(serie.velocidad) : 0,
+    distancia: esCardioSet ? parsearNumeroCardio(serie.distancia) : 0,
+    ritmo: serie.ritmo,
+    nivelCardio: esCardioSet ? parsearNumeroCardio(serie.nivelCardio) : 0,
+    intensidad: serie.intensidad,
   };
 }
 
@@ -539,10 +554,49 @@ export default function ResumenEntrenamientoModal({
                     const gifInfo = obtenerGifEjercicio(nombreVisible);
                     const draft = ejerciciosDraft.find((item) => item.id === ej.id);
                     const abierto = modoEdicion && ejercicioEditando === ej.id;
-                    const seriesFormateadas = ej.series.map((serie) =>
-                      formatearResumenSerie(serie, ej.esUnilateral)
+                    const seriesVisuales = ej.series.map((serie, sIdx) =>
+                      mapearSerieResumenAVisual(
+                        serie,
+                        sIdx,
+                        ej.esUnilateral,
+                        Boolean(ej.esCardio)
+                      )
                     );
-                    const mostrarSeries = seriesFormateadas.some((item) => item.tieneContenido);
+                    const mostrarSeries = ej.series.some((serie) =>
+                      serieResumenTieneContenido(serie, Boolean(ej.esCardio))
+                    );
+                    let maxCargaEj = 0;
+                    let mejorScoreEj = 0;
+                    let mejorSetEj: number | null = null;
+                    let efectivasEj = 0;
+                    for (const sv of seriesVisuales) {
+                      if (sv.estado === 'no_hecha') continue;
+                      if (sv.esCardio) {
+                        maxCargaEj = Math.max(maxCargaEj, sv.tiempoMin || 0);
+                        continue;
+                      }
+                      const usarPl = sv.carga?.tipo === 'placas' || (sv.placasD || 0) > 0;
+                      const cD = usarPl ? sv.placasD || 0 : sv.pesoD;
+                      const cI = sv.esUnilateral
+                        ? usarPl
+                          ? sv.placasI || 0
+                          : sv.pesoI || 0
+                        : 0;
+                      maxCargaEj = Math.max(maxCargaEj, cD, cI);
+                      if (sv.tipo !== 'calentamiento') {
+                        efectivasEj += 1;
+                        const e1 = Math.max(
+                          calcular1RMEstimado(cD, sv.repsD) || 0,
+                          calcular1RMEstimado(cI, sv.repsI || 0) || 0
+                        );
+                        const score = e1 > 0 ? e1 : Math.max(sv.repsD, sv.repsI || 0);
+                        if (score > mejorScoreEj) {
+                          mejorScoreEj = score;
+                          mejorSetEj = sv.setNum;
+                        }
+                      }
+                    }
+                    const mejorSerieSetNum = efectivasEj >= 2 ? mejorSetEj : null;
 
                     return (
                       <View key={ej.id} style={styles.exerciseCardWrap}>
@@ -706,42 +760,37 @@ export default function ResumenEntrenamientoModal({
                           </View>
 
                           {mostrarSeries ? (
-                            <View style={styles.setsChipsWrap}>
-                              {ej.series.map((serie, sIdx) => {
-                                const info = seriesFormateadas[sIdx];
-                                const esNoHecha = serie.estado === 'no_hecha';
-                                const esFallo = serie.estado === 'fallo';
-                                const estaCompletada =
-                                  Boolean(serie.completado) && !esNoHecha;
+                            <View style={{ gap: 6, marginTop: 2 }}>
+                              <ResumenTecnicasSesion
+                                series={seriesVisuales}
+                                esCardio={Boolean(ej.esCardio)}
+                              />
+                              {seriesVisuales.map((sv, sIdx) => {
+                                const usarPl = sv.carga?.tipo === 'placas' || (sv.placasD || 0) > 0;
+                                const cargaSv = sv.esCardio
+                                  ? sv.tiempoMin || 0
+                                  : Math.max(
+                                      usarPl ? sv.placasD || 0 : sv.pesoD,
+                                      sv.esUnilateral
+                                        ? usarPl
+                                          ? sv.placasI || 0
+                                          : sv.pesoI || 0
+                                        : 0
+                                    );
+                                const ratioCarga =
+                                  maxCargaEj > 0 && cargaSv > 0
+                                    ? cargaSv / maxCargaEj
+                                    : 0;
                                 return (
-                                  <View
-                                    key={`${ej.id}-chip-${sIdx}`}
-                                    style={[
-                                      styles.setChip,
-                                      estaCompletada && styles.setChipDone,
-                                      esFallo && styles.setChipFallo,
-                                      esNoHecha && styles.setChipNoHecha,
-                                    ]}
-                                  >
-                                    <Text
-                                      style={[
-                                        styles.setChipIndex,
-                                        estaCompletada && styles.setChipIndexDone,
-                                        esFallo && styles.setChipIndexFallo,
-                                      ]}
-                                    >
-                                      {ej.esCardio ? `Sp${sIdx + 1}` : `S${sIdx + 1}`}
-                                    </Text>
-                                    <Text
-                                      style={[
-                                        styles.setChipText,
-                                        estaCompletada && styles.setChipTextDone,
-                                        esNoHecha && styles.setChipTextNoHecha,
-                                      ]}
-                                    >
-                                      {info.texto}
-                                    </Text>
-                                  </View>
+                                  <TarjetaSerieDetalle
+                                    key={`${ej.id}-serie-visual-${sIdx}`}
+                                    serie={sv}
+                                    variante="compacto"
+                                    esMejorSerie={
+                                      !ej.esCardio && mejorSerieSetNum === sv.setNum
+                                    }
+                                    ratioCarga={ratioCarga}
+                                  />
                                 );
                               })}
                             </View>
