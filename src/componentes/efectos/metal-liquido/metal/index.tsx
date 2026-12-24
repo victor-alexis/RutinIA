@@ -26,3 +26,6 @@ export const Metal: React.FC<IMetal> = (props) => {
 };
 
 Metal.displayName = "Metal";
+
+/** En nativo el metal ya está disponible de forma síncrona. */
+export function precargarMetal(): void {}

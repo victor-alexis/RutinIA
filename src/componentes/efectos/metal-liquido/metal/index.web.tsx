@@ -80,6 +80,12 @@ function loadMetal(): Promise<MetalModule> {
   return metalPromise;
 }
 
+/** Empieza a cargar CanvasKit y el shader durante la intro para que el logo
+ *  metálico esté listo en cuanto se revele la app. */
+export function precargarMetal(): void {
+  void loadMetal().catch(() => {});
+}
+
 const LazyMetal = lazy(async () => {
   const module = await loadMetal();
   return { default: module.Metal };

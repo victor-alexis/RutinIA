@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Stack } from 'expo-router';
 import {
   useFonts,
@@ -14,18 +14,18 @@ import { DMSans_400Regular } from '@expo-google-fonts/dm-sans';
 import { Ionicons } from '@expo/vector-icons';
 import { AppState, View, Platform, StatusBar as RNStatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { colores } from '../constantes/colores';
 import { inicializarCuentas } from '../servicios/cuentas';
 import { sincronizarColaOffline } from '../utilidades/colaOfflineSesiones';
 
 import ConfirmModalGlobal from '../componentes/modales/ConfirmModalGlobal';
-import { RutiniaLogo } from '../componentes/comunes/RutiniaLogo';
+import { IntroRutinia } from '../componentes/comunes/IntroRutinia';
 import LimiteErrores from '../componentes/comunes/LimiteErrores';
 
 import { StatusBar } from 'expo-status-bar';
 
 export default function RootLayout() {
   const [cuentasListas, setCuentasListas] = useState(false);
+  const [introTerminada, setIntroTerminada] = useState(false);
 
   useEffect(() => {
     if (Platform.OS === 'ios' || Platform.OS === 'android') {
@@ -121,24 +121,24 @@ export default function RootLayout() {
     }
   }, []);
 
-  if ((!fontsLoaded && !fontsError) || !cuentasListas) {
-    return (
-      <View style={{ flex: 1, width: '100%', height: '100%', backgroundColor: colores.fondo, justifyContent: 'center', alignItems: 'center' }}>
-        <RutiniaLogo size={84} />
-      </View>
-    );
-  }
+  const appLista = (fontsLoaded || fontsError) && cuentasListas;
+  const alTerminarIntro = useCallback(() => setIntroTerminada(true), []);
 
   return (
-    <SafeAreaProvider style={{ flex: 1, backgroundColor: '#080A0F' }}>
-      <View style={{ flex: 1, width: '100%', height: '100%', backgroundColor: '#080A0F', overflow: 'hidden' }}>
-        <LimiteErrores>
-        <StatusBar style="light" />
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#080A0F' } }}>
-          <Stack.Screen name="(tabs)" />
-        </Stack>
-        <ConfirmModalGlobal />
-        </LimiteErrores>
+    <SafeAreaProvider style={{ flex: 1, backgroundColor: '#040507' }}>
+      <View style={{ flex: 1, width: '100%', height: '100%', backgroundColor: '#040507', overflow: 'hidden' }}>
+        {appLista ? (
+          <LimiteErrores>
+            <StatusBar style="light" />
+            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#040507' } }}>
+              <Stack.Screen name="(tabs)" />
+            </Stack>
+            <ConfirmModalGlobal />
+          </LimiteErrores>
+        ) : null}
+        {!introTerminada ? (
+          <IntroRutinia lista={appLista} onTerminada={alTerminarIntro} />
+        ) : null}
       </View>
     </SafeAreaProvider>
   );

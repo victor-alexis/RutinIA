@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { FontAwesome } from '@expo/vector-icons';
 import { Metal } from '../efectos/metal-liquido/metal';
+import { CorazonRutinia } from './CorazonRutinia';
 
 export interface RutiniaLogoProps {
   /** Diameter of the metal mark (default: 32) */
@@ -82,7 +82,7 @@ export const RutiniaLogo = memo(function RutiniaLogo({
             },
           ]}
         >
-          <FontAwesome name="heart" size={size * 0.28} color="#FFFFFF" />
+          <CorazonRutinia size={size * 0.34} color="#FFFFFF" />
         </View>
       </Metal>
     </View>
